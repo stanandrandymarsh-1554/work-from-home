@@ -25,12 +25,13 @@ export function toast(t,c=''){const l=el.toasts;while(l.children.length>2)l.firs
 export const undoable=v=>{if(el.undo.disabled===v)el.undo.disabled=!v};
 // fine adjustment panel
 const ADJ=[['up','Up','R'],['away','Away','↑'],['down','Down','F'],['turnl','Turn left','Q'],['tipa','Tip away','T'],['turnr','Turn right','E'],['left','Left','←'],['near','Closer','↓'],['right','Right','→'],['rolll','Roll left','Z'],['tipn','Tip closer','G'],['rollr','Roll right','C']];
-export function adjust(on,act,step,back){
+export function adjust(on,act,step,back,joint){
   if(!on){if(el.adj){el.adj.remove();el.adj=null;document.body.classList.remove('adjusting')}return}
   if(!el.adj){document.body.classList.add('adjusting');el.adj=$('<div id="adj"><div class="g"></div><div class="f"></div></div>');const g=el.adj.firstChild,f=el.adj.lastChild,key=k=>isTouch?'':`<kbd>${k}</kbd>`;
     const tap=(b,id,rep)=>{const st=e=>{e.preventDefault();b.setPointerCapture?.(e.pointerId);act(id,true)},en=e=>{e.preventDefault();if(rep)act(id,false)};b.addEventListener('pointerdown',st);b.addEventListener('pointerup',en);b.addEventListener('pointercancel',en)};
     ADJ.forEach(([id,l,k],i)=>tap($(`<button class="${i%6>2?'r':''}">${l}${key(k)}</button>`,g),'adj:'+id,1));
-    el.stepB=$('<button></button>',f);tap(el.stepB,'step');tap($(`<button>${back}${key('N')}</button>`,f),'unadjust');tap($(`<button class="main">Fix here${key(isTouch?'':'Click')}</button>`,f),'primary',1)}
+    el.stepB=$('<button></button>',f);tap(el.stepB,'step');el.jointB=$('<button></button>',f);tap(el.jointB,'joint');tap($(`<button>${back}${key('N')}</button>`,f),'unadjust');tap($(`<button class="main">Fix here${key(isTouch?'':'Click')}</button>`,f),'primary',1)}
+  if(el.jointB.dataset.t!==joint){el.jointB.dataset.t=joint;el.jointB.innerHTML=joint+(isTouch||!joint?'':'<kbd>J</kbd>');el.jointB.classList.toggle('off',!joint)}
   const t=['Small steps','Medium steps','Big steps'][step];if(el.stepB.dataset.t!==t){el.stepB.dataset.t=t;el.stepB.innerHTML=t+(isTouch?'':'<kbd>X</kbd>')}}
 let lastK='';
 export function prompts(title,sub,list,act){ // list: [id,label,key,main]

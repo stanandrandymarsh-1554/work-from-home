@@ -34,7 +34,17 @@ On an iPhone, open the site in Safari, then Share, Add to Home Screen. It runs f
 | Cut, pin, carry whole, paint | C, F, V, P | Buttons |
 | Undo (up to 40 steps) | Z or Ctrl+Z | Undo |
 | Fine adjust: freeze a piece, then nudge, turn, tip or roll it | N | Adjust |
+| Joint: solid or turning | J | Make it turn, Make solid |
 | Bag, map, menu | B, M, O | Top right |
+
+## How pieces join
+
+A piece joins whatever it touches, and the label under the dot says what will happen before you fix it.
+
+- On a wheel, or through its hub: solid, spins with the wheel.
+- A wheel on a pipe: they spin together. If the pipe is fixed to a frame, it becomes an axle and turns in it.
+- A wheel on anything else, or a frame on top of an axle: turns freely.
+- On the engine's shaft (either end): driven. Start the engine, or sit in the seat and drive.
 
 ## Where things are
 
