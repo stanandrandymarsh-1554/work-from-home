@@ -1,1 +1,46 @@
-# work-from-home
+# Work from home
+
+A first-person building game. You have an easy job, a house on Maple Row, a big back garden and a scrapyard at the end of the road. Build whatever you want.
+
+Runs in the browser on phones (touch) and computers. Three.js for graphics, Rapier for physics. All textures, models and sounds are made by code in this repo.
+
+## Run it
+
+    npm install
+    npm run dev
+
+`npm run build` writes the site to `dist/`. `npm run build:single` packs the whole game into one HTML file.
+
+## Cloudflare
+
+`wrangler.jsonc` is already set up. Connect the repo once and every push to the production branch goes live:
+
+1. Cloudflare dashboard, Workers & Pages, create, connect to GitHub, pick `work-from-home`.
+2. Build command: `npm run build`. Deploy command: `npx wrangler deploy`.
+3. Production branch: `main`. Save and deploy.
+
+On an iPhone, open the site in Safari, then Share, Add to Home Screen. It runs full screen and picks up new versions the next time it is opened.
+
+## Controls
+
+| | Computer | Phone |
+|---|---|---|
+| Walk, run | WASD, Shift | Left thumb, push further to run |
+| Look | Mouse | Right thumb |
+| Take, fix, chop | Click | Green button |
+| Use, sit, open | E | Green button |
+| Turn, tip over | R or wheel, T | Turn, Tip over |
+| Drop, throw, to bag | G, Q, X | Buttons |
+| Cut, pin, carry whole, paint | C, F, V, P | Buttons |
+| Bag, map, menu | B, M, O | Top right |
+
+## Where things are
+
+- `src/layout.js` lots, neighbours, distances
+- `src/world.js` road, houses, fences, scrapyard
+- `src/nature.js` trees, grass, leaves, chopping
+- `src/parts.js` every buildable part: add one here and it appears in the shop
+- `src/build.js` fixing, cutting, wheels, driving, saving
+- `src/people.js` neighbours, cars, delivery van
+- `src/computer.js` shop, job, mail
+- `tools/make_textures.py` generates `src/tex`

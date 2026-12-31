@@ -1,0 +1,177 @@
+import './style.css';
+import * as THREE from 'three';
+import {initMaterials,makeSky,uniforms,manager,M} from './gfx.js';
+import {initPhysics,world,RAPIER} from './physics.js';
+import {buildWorld,interact,piles,computer,updateDoors} from './world.js';
+import {buildNature,initFx,updateFx,updateNature,chopTree,burst,trees,treeHooks,TREE_COL} from './nature.js';
+import {PARTS,partMesh,nameOf} from './parts.js';
+import * as B from './build.js';
+import {P,EYE,initPlayer,moveFree,placeCamera,doSwing,teleport} from './player.js';
+import {npcs,buildPeople,updatePeople,deliver,vanBusy,treeFelled,warn} from './people.js';
+import {S,save,on,emit,earn,salary,bagAdd,bagTake,mail,hadSave} from './state.js';
+import * as U from './ui.js';
+import {openComputer,work} from './computer.js';
+import {minimap,openMap} from './map.js';
+import {startAudio,sfx,engine,rocketNoise,radioTick} from './audio.js';
+import {SCRAP,inScrap,HOME} from './layout.js';
+const V=THREE.Vector3,cv=document.getElementById('c'),Qs=new URLSearchParams(location.search);
+const q=Qs.get('q')||S.opts.q||(U.isTouch?'medium':'high');
+const QUAL={low:{dpr:1,grass:9000,grassSize:20,leaves:1600,sh:1024,range:24},medium:{dpr:1.75,grass:30000,grassSize:27,leaves:4200,sh:2048,range:30},high:{dpr:2,grass:78000,grassSize:42,leaves:7000,sh:4096,range:40,post:1}}[q];
+const renderer=new THREE.WebGLRenderer({canvas:cv,antialias:!QUAL.post,powerPreference:'high-performance'});
+renderer.toneMapping=THREE.ACESFilmicToneMapping;renderer.toneMappingExposure=.92;renderer.shadowMap.enabled=true;renderer.shadowMap.type=THREE.PCFShadowMap;
+const scene=new THREE.Scene(),camera=new THREE.PerspectiveCamera(70,1,.05,420);scene.add(camera);
+let dpr=Math.min(devicePixelRatio||1,QUAL.dpr),composer=null;
+const startEl=U.$('<div id="start"><h1>Work from home</h1><p>One easy job. One big garden. A scrapyard at the end of the road. Build whatever you want.</p><div class="load"><i></i></div></div>');
+manager.onProgress=(u,a,b)=>{const i=startEl.querySelector('.load i');if(i)i.style.width=a/b*90+'%'};
+const texReady=new Promise(r=>{manager.onLoad=r;setTimeout(r,20000)});
+
+const sun=new THREE.DirectionalLight('#ffe3bd',4.1);sun.castShadow=true;sun.shadow.mapSize.set(QUAL.sh,QUAL.sh);const sr=QUAL.range;Object.assign(sun.shadow.camera,{left:-sr,right:sr,top:sr,bottom:-sr,near:1,far:150});sun.shadow.bias=-.0004;sun.shadow.normalBias=.035;sun.shadow.radius=2.5;scene.add(sun,sun.target);
+const lx=new V(),ly=new V(),lc=new V();{const m=new THREE.Matrix4().lookAt(uniforms.uSun.value,new V(),new V(0,1,0));lx.setFromMatrixColumn(m,0);ly.setFromMatrixColumn(m,1)}
+function sunFollow(){camera.getWorldDirection(lc);lc.y=0;lc.normalize().multiplyScalar(sr*.55).add(camera.position);const t=sr*2/QUAL.sh,a=lc.dot(lx),b=lc.dot(ly);lc.addScaledVector(lx,Math.round(a/t)*t-a).addScaledVector(ly,Math.round(b/t)*t-b);sun.target.position.copy(lc);sun.position.copy(lc).addScaledVector(uniforms.uSun.value,75)}
+function resize(){const w=innerWidth,h=innerHeight;renderer.setPixelRatio(dpr);renderer.setSize(w,h,false);camera.aspect=w/h;camera.fov=w>h?68:80;camera.updateProjectionMatrix();if(composer){composer.setPixelRatio(dpr);composer.setSize(w,h)}}
+addEventListener('resize',resize);
+
+// ---------- input
+const keys={},inp={mx:0,mz:0,run:false,jump:false,jumpHeld:false},hold={primary:0};let started=false,stick=null,look=null;
+const locked=()=>document.pointerLockElement===cv;
+const turn=(dx,dy,k)=>{const s=S.opts.sens*k;P.yaw-=dx*s;P.pitch=Math.max(-1.5,Math.min(1.5,P.pitch-dy*s))};
+addEventListener('keydown',e=>{if(!started)return;if(e.code==='Escape'||e.code==='Tab'&&U.sheetOpen()){if(U.sheetOpen()){U.closeSheet();e.preventDefault()}return}if(U.sheetOpen())return;if(['Space','Tab','ArrowUp','ArrowDown'].includes(e.code))e.preventDefault();if(e.repeat)return;keys[e.code]=1;
+  const m={KeyE:'interact',KeyR:e.shiftKey?'rotfine':'rotate',KeyT:'tip',KeyG:'drop',KeyQ:'throw',KeyX:'stash',KeyC:'cut',KeyF:'pin',KeyV:'whole',KeyP:'paint',KeyB:'bag',Tab:'bag',KeyM:'map',KeyO:'menu'}[e.code];if(m)act(m,true);else if(/^Digit[1-7]$/.test(e.code))act('slot',+e.code[5]-1)});
+addEventListener('keyup',e=>{keys[e.code]=0});addEventListener('blur',()=>{for(const k in keys)keys[k]=0;hold.primary=0});
+cv.addEventListener('pointerdown',e=>{if(!started)return;if(e.pointerType==='mouse'){if(!locked()&&!look){try{const r=cv.requestPointerLock?.();r?.catch?.(()=>{noLock=true})}catch(_){noLock=true}if(noLock){look={id:e.pointerId,x:e.clientX,y:e.clientY,moved:0}}else return}if(locked()){if(e.button===0)act('primary',true);if(e.button===2)act('drop',true)}return}
+  if(e.clientX<innerWidth*.45&&!stick){const el=U.$('<div id="stick"><i></i></div>');el.style.left=e.clientX+'px';el.style.top=e.clientY+'px';stick={id:e.pointerId,x:e.clientX,y:e.clientY,el}}else if(!look)look={id:e.pointerId,x:e.clientX,y:e.clientY,moved:0};cv.setPointerCapture(e.pointerId)});
+let noLock=false;document.addEventListener('pointerlockerror',()=>{noLock=true});
+addEventListener('pointermove',e=>{if(e.pointerType==='mouse'&&locked()){if(!U.sheetOpen())turn(e.movementX,e.movementY,.0021);return}
+  if(stick?.id===e.pointerId){let dx=e.clientX-stick.x,dy=e.clientY-stick.y;const l=Math.hypot(dx,dy),m=54;if(l>m){dx*=m/l;dy*=m/l}stick.el.firstChild.style.transform=`translate(${dx}px,${dy}px)`;inp.sx=dx/m;inp.sz=-dy/m;inp.srun=l>m*1.25}
+  else if(look?.id===e.pointerId){const dx=e.clientX-look.x,dy=e.clientY-look.y;look.moved+=Math.abs(dx)+Math.abs(dy);look.x=e.clientX;look.y=e.clientY;turn(dx,dy,e.pointerType==='mouse'?.004:.0052)}});
+const up=e=>{if(e.pointerType==='mouse'&&locked()){hold.primary=0;return}if(stick?.id===e.pointerId){stick.el.remove();stick=null;inp.sx=inp.sz=0;inp.srun=false}if(look?.id===e.pointerId){if(look.moved<5&&noLock&&e.pointerType==='mouse'){act('primary',true);act('primary',false)}look=null}};
+addEventListener('pointerup',up);addEventListener('pointercancel',up);cv.addEventListener('contextmenu',e=>e.preventDefault());for(const n of['gesturestart','dblclick'])document.addEventListener(n,e=>e.preventDefault(),{passive:false});
+cv.addEventListener('wheel',e=>{e.preventDefault();if(B.held.bp)B.held.yaw+=Math.sign(e.deltaY)*Math.PI/12},{passive:false});
+U.hooks(()=>{document.exitPointerLock?.();for(const k in keys)keys[k]=0},()=>{if(started&&!U.isTouch&&!noLock)try{cv.requestPointerLock()?.catch?.(()=>{})}catch(e){}});
+
+// ---------- what you are looking at
+let focus=null,chopCd=0,rummage=null;const dir=new V(),right=new V(),tmp=new V();
+const inCone=(p,r,c)=>{tmp.copy(p).sub(camera.position);const d=tmp.length();return d<r&&(d<.5||tmp.dot(dir)/d>c)};
+function findFocus(){
+  if(B.drive.seat)return{t:'drive'};
+  const h=B.cast(camera.position,dir,3.4,P.col);const hd=h?h.t:9;
+  for(const n of npcs)if(!n.hidden&&inCone(tmp.set(n.x,n.y+1.3,n.z).clone(),2.8,.93))return{t:'npc',n};
+  if(h?.part)return{t:'part',p:h.part,h};
+  if(h){const t=trees.find(t=>t.col.handle===h.col.handle);if(t&&h.t<2.6&&t.g>.75)return{t:'tree',tree:t,h}}
+  if(inCone(computer.pos,2.3,.9))return{t:'pc'};
+  for(const i of interact)if(inCone(i.pos,i.r,.84))return{t:'int',i};
+  for(const p of piles)if(inCone(p.pos,p.s+2.2,.8)&&hd<9)return{t:'pile',p};
+  return null}
+const cutOk=p=>!!PARTS[p.id].cut&&!p.asm.contents;
+const root=p=>p.asm.host?p.asm.host.part.asm:p.asm;
+function options(){ // [id,label,key,main]
+  if(U.sheetOpen())return[];if(B.drive.seat){const l=[['interact','Get out','E',1]],a=B.drive.seat.asm;if(a.parts.some(p=>PARTS[p.id].rocket))l.push(['boost','Boost','Shift']);if(a.parts.some(p=>PARTS[p.id].prop))l.push(['lift','Lift','Space']);return l}
+  if(B.held.bp){const s=B.held.snap,w=PARTS[B.held.bp.parts[0].id].wheel&&B.held.bp.parts.length===1,part=B.held.hit?.part;return[['primary',s?(w&&!part?'Put down':'Fix here'):'Let go','Click',1],['rotate','Turn','R'],['tip','Tip over','T'],['drop','Drop loose','G'],['stash','To bag','X'],['throw','Throw','Q'],...(PARTS[B.held.bp.parts[0].id].cut&&B.held.bp.parts.length===1?[['cut','Cut','C']]:[])]}
+  const j=['jump','Jump','Space'],f=focus;if(!f)return U.isTouch?[j]:[];
+  if(f.t==='npc')return[['interact','Say hi','E',1],j];if(f.t==='pc')return[['interact','Sit down','E',1]];if(f.t==='int')return[['interact',f.i.label(),'E',1],j];
+  if(f.t==='pile')return f.p.ready>now?[j]:[['interact','Rummage','E',1],j];if(f.t==='tree')return[['primary','Chop','Click',1],j];
+  if(f.t==='part'){const p=f.p,d=PARTS[p.id],a=root(p);if(p.asm.contents)return[['interact','Open','E',1],j];const l=[];if(d.seat)l.push(['interact','Sit','E',1],['primary','Take','Click']);else{l.push(['primary','Take','Click',1]);if(d.toggle||d.rocket||d.prop)l.push(['interact',p.on?'Switch off':'Switch on','E'])}
+    if(a.parts.length+a.wheels.length>1)l.push(['whole','Carry whole','V']);l.push(['pin',a.pinned?'Unpin':'Pin down','F']);if(cutOk(p))l.push(['cut',PARTS[p.id].cut===3?'Saw planks':'Cut in half','C']);l.push(['paint','Paint','P'],j);return l}
+  return[j]}
+function title(){const f=focus;if(U.sheetOpen()||!f)return['',''];if(f.t==='drive')return['',''];if(B.held.bp){const b=B.held.bp;return B.held.snap?['','']:['','']}
+  if(f.t==='npc')return[f.n.name,'neighbour'];if(f.t==='pc')return['Your computer','work, parts, mail'];if(f.t==='int')return[f.i.label(),''];if(f.t==='pile')return['Scrap heap',f.p.ready>now?'picked clean for now':'who knows what is in there'];
+  if(f.t==='tree')return[f.tree.lot.player?'Your tree':`${f.tree.lot.name}'s tree`,f.tree.lot.player?'yours to chop':'will be noticed'];
+  if(f.t==='part'){const a=root(f.p),n=a.parts.length+a.wheels.length;return[f.p.asm.contents?'Delivery':nameOf(f.p.id,f.p.dim),(n>1?n+' parts, ':'')+(a.pinned?'pinned down':'loose')]}return['','']}
+const pocket=r=>{bagAdd(r);U.toast(nameOf(r.id,r.dim)+' to bag')};
+function act(id,down){
+  if(id==='jump'){inp.jumpTap=down;inp.jumpBtn=down;return}if(id==='boost'){inp.boost=down;return}if(id==='lift'){inp.lift=down;return}if(id==='primary'){hold.primary=down===true}
+  if(down===false)return;
+  if(id==='map')return openMap();if(id==='bag')return U.showBag(act);if(id==='menu')return U.showMenu({q,save:doSave,home(){getOut();teleport(-2,1.2,31)}});
+  if(U.sheetOpen())return;const H=B.held,f=focus;
+  if(id==='slot'){if(B.drive.seat)return;const r=S.bag[down===true?0:down];if(!r)return;if(H.bp)stash();const i=S.bag.indexOf(r);const t=bagTake(i<0?0:i);if(t){B.holdPart(t);sfx('pick')}return}
+  if(H.bp){
+    if(id==='primary'){const r=B.place(true);sfx(r==='fixed'?'fix':'drop');if(r==='fixed'){S.fixed=(S.fixed||0)+1;burst(H.p.x,H.p.y,H.p.z,5,'#e8c98f',.5,.03)}hold.primary=0}
+    if(id==='drop'){B.place(false);sfx('drop')}if(id==='throw'){const v=dir.clone().multiplyScalar(9);v.y+=2;B.place(false,v);sfx('drop')}
+    if(id==='rotate')H.yaw+=Math.PI/4;if(id==='rotfine')H.yaw+=Math.PI/12;if(id==='tip'){H.pose=(H.pose+1)%4;sfx('click')}
+    if(id==='stash')stash();if(id==='cut'){const c=B.cutRecord(H.bp.parts[0]);if(c){sfx('saw');burst(H.p.x,H.p.y,H.p.z,14,'#dcb888',.6,.03);B.letGo();c.slice(1).forEach(r=>bagAdd(r));B.holdPart(c[0]);U.toast('Cut. The rest is in your bag.')}else U.toast('That is as short as it goes')}
+    return}
+  if(!f)return;
+  if(f.t==='drive'){if(id==='interact')getOut();return}
+  if(id==='interact'){if(f.t==='npc')f.n.greet();if(f.t==='pc'){work.active=Math.max(work.active,60);S.seen.pc=1;openComputer(order)}if(f.t==='int'){f.i.act();sfx('door')}if(f.t==='pile'&&!(f.p.ready>now)&&!rummage)rummage={p:f.p,t:1.1}}
+  if(f.t!=='part')return;const p=f.p,d=PARTS[p.id];if(!B.asms.has(p.asm))return;
+  if(p.asm.contents){if(id==='interact'||id==='primary')openBox(p.asm);return}
+  if(id==='primary'){B.holdPart(B.take(p));sfx('pick');hold.primary=0}
+  if(id==='interact'){if(d.seat){B.drive.seat=p;P.yaw=0;P.pitch=0;const a=p.asm;if(a.pinned&&a.wheels.length){a.parts.forEach(x=>x.pinned=false);a.fix()}P.col.setEnabled(false);sfx('door');S.seen.drive=1}
+    else if(d.toggle||d.rocket||d.prop){p.on=!p.on;if(p.light)p.light.intensity=p.on?6:0;p.asm.body.wakeUp();sfx('click')}}
+  if(id==='whole'){B.hold(B.takeAll(p.asm));sfx('pick')}
+  if(id==='pin'){U.toast(B.togglePin(p)?'Pinned down':'Unpinned');sfx('fix')}
+  if(id==='paint'){if(S.upgrades.paint)U.showPaint(c=>{if(B.asms.has(p.asm)){B.recolor(p,c);sfx('click')}});else U.toast('Buy the paint set on PartsBay first (Extras)')}
+  if(id==='cut'&&cutOk(p)){const w=B.partPose(p).p,c=B.cutRecord(p);if(!c)return U.toast('That is as short as it goes');const r=B.take(p),l=B.cutRecord(r);sfx('saw');burst(w.x,w.y,w.z,18,'#dcb888',.8,.035);l.forEach(pocket)}
+}
+function stash(){const b=B.held.bp;for(const r of[...b.parts,...b.wheels])bagAdd(r);B.letGo();sfx('pick')}
+function getOut(){const s=B.drive.seat;if(!s)return;const w=B.partPose(s),r=new V(1,0,0).applyQuaternion(w.q);B.drive.seat=null;const a=new THREE.Euler().setFromQuaternion(w.q,'YXZ').y;P.yaw+=a;P.pitch=0;teleport(w.p.x+r.x*1.1,w.p.y+.9,w.p.z+r.z*1.1);P.col.setEnabled(true);engine(false,0);rocketNoise(false)}
+// ---------- deliveries
+function order(cart){S.orders.push(Object.entries(cart));S.seen.order=1;doSave()}
+let vanWait=4;
+function dropBox(items){const a=B.spawn('box',7+Math.random()*2,.8,7.6+Math.random()*3);a.contents=items;U.toast('Delivery in your driveway','good')}
+function openBox(a){for(const[id,n]of a.contents)bagAdd({id},n);const p=a.pos;burst(p.x,p.y+.3,p.z,22,['#c9a97c','#b99468','#efe9da'],1,.07);S.orders.splice(S.orders.indexOf(a.contents),1);a.contents=null;S.seen.opened=1;sfx('pick');U.toast('Everything is in your bag','good');doSave()}
+// ---------- scrapyard stock
+const LOOSE=['plank','plank','plank','pallet','pallet','beam','board','sheet','sheet','pipe','pipe','girder','barrel','barrel','wheel','wheel','castor','block','block','brick','tub','fridge','trolley','toilet','cone','door','seat'];
+const HEAP=[...LOOSE,'wheel','castor','engine','lamp','radio','gnome','balloon','flag','glass','prop','rocket','seat','wheel','castor','slab'];
+const pick=a=>a[Math.floor(Math.random()*a.length)];
+function restock(n,far){for(let i=0;i<n;i++){let x,z,k=0;do{x=SCRAP.x0+3+Math.random()*34;z=SCRAP.z0+3+Math.random()*28}while(k++<12&&(piles.some(p=>Math.hypot(p.pos.x-x,p.pos.z-z)<p.s+1.4)||(x>90&&x<98.5&&z<20)||x<70&&z>25||far&&Math.hypot(P.pos.x-x,P.pos.z-z)<14));
+  const id=pick(LOOSE);B.spawn(id,x,.75,z,{scrap:true,q:new THREE.Quaternion().setFromAxisAngle(new V(0,1,0),Math.random()*6.28)})}}
+const stockLeft=()=>[...B.asms].filter(a=>a.scrap&&inScrap(a.group.position.x,a.group.position.z)).length;
+// ---------- saving
+function doSave(){S.builds=B.saveBuilds(a=>a.contents||(a.scrap&&inScrap(a.group.position.x,a.group.position.z)));if(B.held.bp)S.builds.push({bp:B.held.bp,p:[P.pos.x,1.2,P.pos.z],q:[0,0,0,1]});if(!B.drive.seat)S.pos=[P.pos.x,P.pos.y,P.pos.z,P.yaw];save()}
+addEventListener('visibilitychange',()=>{if(document.hidden&&started)doSave()});addEventListener('pagehide',()=>started&&doSave());
+// ---------- goals
+function goalText(){if(!S.seen.pc)return'Go into your house and use the computer in the office.';if(S.tasks<3)return`Do some "work" on the computer (${S.tasks}/3).`;if(!S.seen.order)return'Order some parts on PartsBay.';if(!S.seen.opened)return S.orders.length?'Wait for the van, then open the box in your driveway.':'Order some parts on PartsBay.';if((S.fixed||0)<5)return`Build something. Fix 5 parts together (${S.fixed||0}/5).`;if(!S.seen.scrap)return'Walk east to the scrapyard. Everything there is free.';if(!S.seen.drive)return'Put wheels, an engine and a seat on something, then sit in it.';return''}
+// ---------- icons
+function iconMaker(){const sc=new THREE.Scene();sc.environment=scene.environment;sc.environmentIntensity=.9;const l=new THREE.DirectionalLight('#fff',3);l.position.set(-2,4,3);sc.add(l);const c=new THREE.PerspectiveCamera(24,1,.1,50),S1=144,rt=new THREE.WebGLRenderTarget(S1,S1,{samples:4,colorSpace:THREE.SRGBColorSpace}),buf=new Uint8Array(S1*S1*4),can=document.createElement('canvas');can.width=can.height=S1;const x=can.getContext('2d');
+  return(id,dim,color)=>{const m=partMesh(id,dim,color);sc.add(m);const b=new THREE.Box3().setFromObject(m),s=b.getBoundingSphere(new THREE.Sphere());const r=s.radius/Math.sin(.2)*.86;c.position.set(s.center.x+r*.5,s.center.y+r*.42,s.center.z+r*.76);c.lookAt(s.center);const tm=renderer.toneMapping,cc=new THREE.Color();renderer.getClearColor(cc);const ca=renderer.getClearAlpha();renderer.setClearColor(0,0);renderer.setRenderTarget(rt);renderer.clear();renderer.render(sc,c);renderer.readRenderTargetPixels(rt,0,0,S1,S1,buf);renderer.setRenderTarget(null);renderer.setClearColor(cc,ca);sc.remove(m);
+    const im=x.createImageData(S1,S1),g=v=>{v=v/255;v=v*1.15;v=v/(1+v*.25);return Math.min(255,255*(v<=.0031308?v*12.92:1.055*Math.pow(v,1/2.4)-.055))};for(let y=0;y<S1;y++)for(let i=0;i<S1;i++){const a=((S1-1-y)*S1+i)*4,o=(y*S1+i)*4;for(let k=0;k<3;k++)im.data[o+k]=rt.texture.colorSpace===THREE.SRGBColorSpace?Math.min(255,buf[a+k]*1.05):g(buf[a+k]);im.data[o+3]=buf[a+3]}x.putImageData(im,0,0);return can.toDataURL()}}
+// ---------- main loop
+let now=0,last=0,saveT=15,stockT=20,fpsT=0,fpsN=0,exhaust=0,hudEl,tick=0;
+function step(dt){
+  world.timestep=dt;B.machines(dt,(p,d)=>{if((exhaust+=dt)>.02){exhaust=0;tmp.copy(d).normalize();burst(p.x-tmp.x*.5,p.y-tmp.y*.5,p.z-tmp.z*.5,2,['#ffb43c','#ff7a2c','#ddd'],.5,.13,.5)}});
+  if(!B.drive.seat)moveFree(dt,inp);world.step();inp.jump=false}
+function frame(ts){
+  requestAnimationFrame(frame);const raw=Math.min(.1,(ts-last)/1000||.016);last=ts;let dt=raw;now+=dt;uniforms.uTime.value=now;
+  const paused=U.sheetOpen();
+  if(started){
+    const kx=(keys.KeyD||keys.ArrowRight?1:0)-(keys.KeyA||keys.ArrowLeft?1:0),kz=(keys.KeyW||keys.ArrowUp?1:0)-(keys.KeyS||keys.ArrowDown?1:0);let x=kx+(inp.sx||0),z=kz+(inp.sz||0);const l=Math.hypot(x,z);if(l>1){x/=l;z/=l}if(paused)x=z=0;inp.mx=x;inp.mz=z;inp.run=!!(keys.ShiftLeft||inp.srun);inp.jumpHeld=!!(keys.Space||inp.jumpBtn);inp.jump=!paused&&!!(keys.Space||inp.jumpTap);inp.jumpTap=false;
+    const D=B.drive;if(D.seat&&!B.asms.has(D.seat.asm))D.seat=null;D.f=D.seat?z:0;D.s=D.seat?x:0;D.boost=!!(keys.ShiftLeft||inp.boost);D.up=!!(keys.Space||inp.lift);
+    for(let left=dt;left>1e-4;){const s=Math.min(left,1/50);step(s);left-=s}
+    if(D.seat){const w=B.partPose(D.seat);P.pos.copy(w.p);const v=D.seat.asm.body.linvel(),sp=Math.hypot(v.x,v.z);engine(D.seat.asm.parts.some(p=>PARTS[p.id].engine),Math.min(1.4,sp/9+Math.abs(D.f)*.3));if(new V(0,1,0).applyQuaternion(w.q).y<-.2&&sp<1&&(tick%60===0))U.toast('Upside down. Get out and flip it.')}
+    let roc=false,rad=0;for(const a of B.asms)for(const p of a.parts){const d=PARTS[p.id];if(d.rocket&&p.run)roc=true;if(d.radio&&p.on)rad=Math.max(rad,1-a.group.position.distanceTo(camera.position)/22)}rocketNoise(roc);radioTick(rad);
+    updatePeople(dt,P.pos);
+    // deliveries
+    if(S.orders.length&&!vanBusy()){const waiting=S.orders.find(o=>![...B.asms].some(a=>a.contents===o));if(waiting&&(vanWait-=dt)<0){vanWait=4;deliver(()=>dropBox(waiting))}}
+    // pay: always something, double when your status is green
+    work.active-=dt;const ok=!!S.upgrades.jiggler||work.active>0;S.money+=salary()*(ok?2:1)*dt/60;S.played+=dt;
+    if((stockT-=dt)<0){stockT=25;if(stockLeft()<26)restock(2,true)}if((saveT-=dt)<0){saveT=12;doSave()}
+    if(!S.seen.scrap&&inScrap(P.pos.x,P.pos.z))S.seen.scrap=1;
+    if(rummage){rummage.t-=dt;if(Math.random()<dt*9){burst(rummage.p.pos.x,1,rummage.p.pos.z,3,['#8a6a4e','#777'],1.2,.07);sfx('step',1)}if(rummage.t<=0){const id=pick(HEAP);rummage.p.ready=now+18;rummage=null;bagAdd({id});sfx('pick');U.toast('Found: '+PARTS[id].name,'good')}}
+    if(chopCd>0)chopCd-=dt;if(hold.primary&&focus?.t==='tree'&&!B.held.bp&&chopCd<=0&&!paused){chopCd=.55;doSwing();const t=focus.tree;setTimeout(()=>{if(t.state==='falling')return;sfx('chop');if(chopTree(t,camera.position)==='fell'){S.trees++;treeFelled(t)}else if(t.hp===4)warn(t)},150)}
+    U.status(ok);if(++tick%6===0){U.goal(goalText());const c=hudEl.cash.querySelector('b'),v='$'+Math.floor(S.money).toLocaleString('en-US');if(c.textContent!==v)c.textContent=v}
+  }else updatePeople(dt,P.pos);
+  updateDoors(dt);updateNature(dt);updateFx(dt);B.syncAll(dt);
+  if(started)placeCamera(camera,dt,!!B.held.bp);else{const a=now*.02;camera.position.set(-7.6+Math.sin(a)*.6,2,43.6);camera.lookAt(3.5+Math.sin(a)*2,1.5,33)}
+  camera.updateMatrixWorld();camera.getWorldDirection(dir);right.setFromMatrixColumn(camera.matrixWorld,0);uniforms.uCam.value.copy(camera.position);
+  if(started){B.aim(camera.position,dir,right,dt,P.col);focus=findFocus();const t=title();U.prompts(t[0],t[1],options(),act);
+    U.bubbles(npcs.filter(n=>n.say&&!n.hidden&&camera.position.distanceTo(n.root.position)<26),n=>{tmp.set(n.x,n.y+2.0,n.z).project(camera);return tmp.z>1?null:[(tmp.x*.5+.5)*innerWidth,(-tmp.y*.5+.5)*innerHeight]});minimap(hudEl.mini.firstChild,dt)}
+  sunFollow();if(composer)composer.render(dt);else renderer.render(scene,camera);
+  // keep it smooth: trade resolution for frame rate
+  fpsT+=raw;fpsN++;if(fpsT>1.6){const f=fpsN/fpsT;fpsT=fpsN=0;if(started&&!Qs.has('fix')){const mx=Math.min(devicePixelRatio||1,QUAL.dpr),o=dpr;if(f<43)dpr=Math.max(.7,dpr*.86);else if(f>57)dpr=Math.min(mx,dpr*1.06);if(Math.abs(dpr-o)>.03)resize()}}
+}
+async function boot(){
+  resize();initMaterials(renderer.capabilities.getMaxAnisotropy());makeSky(renderer,scene);await initPhysics();const mask=buildWorld(scene);buildNature(scene,mask,QUAL);initFx(scene);B.initBuild(scene);buildPeople(scene);initPlayer(camera);world.step();
+  treeHooks.thud=()=>sfx('crash');treeHooks.down=(t,d)=>{for(let k=0;k<3;k++)B.spawn('log',t.x+d[0]*(1.6+k*2.1),.5,t.z+d[1]*(1.6+k*2.1),{q:new THREE.Quaternion().setFromAxisAngle(new V(0,1,0),Math.atan2(-d[1],d[0]))})};
+  if(S.builds)B.loadBuilds(S.builds);else{const y=(id,x,h,z,r=0)=>B.spawn(id,x,h,z,{q:new THREE.Quaternion().setFromAxisAngle(new V(0,1,0),r)});for(let i=0;i<5;i++)y('plank',7,.3+i*.07,37+(i%2)*.23,.06*i);y('pallet',4,.35,38,.1);y('pallet',4.05,.52,38.03,.16);y('box',9.6,.5,41,.4);y('block',4.6,.4,42.6);y('block',5.2,.4,42.4,.5);y('barrel',9.7,.7,36.3);y('wheel',3.6,.4,41.2);y('wheel',3.7,.65,41.25);y('gnome',-9.4,.35,33.5,.8);mail('Synergex HR','Welcome aboard','We are thrilled to have you.\n\nYou will be paid whether or not you do anything. If your status is green you will be paid double. We cannot explain this and ask that you do not bring it up.\n\nSynergex HR')}
+  restock(34);if(S.pos&&hadSave){teleport(S.pos[0],Math.max(.95,S.pos[1])+.1,S.pos[2]);P.yaw=S.pos[3]}else{teleport(-4.5,1,43);P.yaw=-.5}
+  hudEl=U.initHud(act);U.setIconFn(iconMaker());for(const k of Object.keys(hudEl))hudEl[k].classList?.add('hide');document.getElementById('stickhome')?.classList.add('hide');
+  if(QUAL.post){try{const[{EffectComposer},{N8AOPass},{OutputPass},{UnrealBloomPass},{SMAAPass}]=await Promise.all([import('three/addons/postprocessing/EffectComposer.js'),import('n8ao'),import('three/addons/postprocessing/OutputPass.js'),import('three/addons/postprocessing/UnrealBloomPass.js'),import('three/addons/postprocessing/SMAAPass.js')]);
+    const rt=new THREE.WebGLRenderTarget(4,4,{type:THREE.HalfFloatType});const c=new EffectComposer(renderer,rt),ao=new N8AOPass(scene,camera,innerWidth,innerHeight);Object.assign(ao.configuration,{aoRadius:1.6,distanceFalloff:1,intensity:3.2,gammaCorrection:false});ao.setQualityMode('Medium');ao.configuration.halfRes=true;c.addPass(ao);c.addPass(new UnrealBloomPass(new THREE.Vector2(256,256),.12,.6,1.1));c.addPass(new OutputPass());c.addPass(new SMAAPass());composer=c;resize()}catch(e){console.warn('post-processing off',e)}}
+  await texReady;for(const s of S.bag)U.icon(s.id,s.dim,s.color);if(S.bag.length)emit('bag');
+  startEl.querySelector('.load').remove();const b=U.$(`<button class="go">${hadSave?'Carry on':'Clock in'}</button>`,startEl);U.$(`<small>${U.isTouch?'Left thumb walks, right thumb looks. Push the stick further to run.':'WASD to walk, mouse to look, click to take and fix. Shift runs.'}</small>`,startEl);
+  b.onclick=()=>{startAudio();startEl.remove();started=true;for(const k of Object.keys(hudEl))hudEl[k].classList?.remove('hide');document.getElementById('stickhome')?.classList.remove('hide');if(!U.isTouch)try{cv.requestPointerLock()?.catch?.(()=>{noLock=true})}catch(e){noLock=true}};
+  requestAnimationFrame(frame);window.game={S,B,P,npcs,act,trees,world,piles,THREE,camera,scene,renderer,keys,hold,inp,get focus(){return focus},teleport,order,treeFelled,chopTree,setRes(d){dpr=d;resize()}};document.body.dataset.ready=1;
+}
+boot().catch(e=>{console.error(e);const l=startEl.querySelector('.load');if(l)l.outerHTML='<p>The game could not start. It needs a browser with WebGL 2. Try updating, or reload the page.</p>'});
+if('serviceWorker'in navigator&&import.meta.env.PROD&&location.protocol==='https:'&&!window.__SINGLE__)addEventListener('load',()=>navigator.serviceWorker.register('/sw.js').catch(()=>{}));

@@ -1,0 +1,43 @@
+import {S,on,emit,salary,RANKS,save,wipe} from './state.js';
+import {PARTS,nameOf,keyOf,CATS} from './parts.js';
+import {sfx,setVol} from './audio.js';
+export const $=(h,p=ui)=>{const t=document.createElement('template');t.innerHTML=h.trim();const e=t.content.firstChild;p.appendChild(e);return e};
+const ui=document.getElementById('ui');const el={};let active=()=>false;
+export const isTouch=matchMedia('(pointer:coarse)').matches||/[?&]touch/.test(location.search);
+const icons=new Map();let iconFn=()=>'';export const setIconFn=f=>iconFn=f;
+export const icon=(id,dim,color)=>{const k=keyOf(id,dim,color);if(!icons.has(k))icons.set(k,iconFn(id,dim,color));return icons.get(k)};
+let sheet=null,onOpen=()=>{},onClose=()=>{};export const sheetOpen=()=>!!sheet;
+export function openSheet(html,cls=''){closeSheet(true);sheet=$(`<div class="sheet">${`<div class="win ${cls}" role="dialog">${html}</div>`}</div>`);sheet.addEventListener('click',e=>{if(e.target===sheet||e.target.closest('.x'))closeSheet()});onOpen();return sheet}
+export function closeSheet(q){if(sheet){sheet.remove();sheet=null;if(!q)onClose()}}
+export const hooks=(o,c)=>{onOpen=o;onClose=c};
+export function initHud(act){
+  if(isTouch)document.body.classList.add('touch');
+  el.dot=$('<div id="dot"></div>');el.cash=$('<div id="cash"><b></b><span><i></i><q style="quotes:none"></q></span></div>');el.goal=$('<div id="goal"></div>');
+  el.mini=$('<button id="mini" aria-label="Open map"><canvas width="264" height="264"></canvas></button>');el.mini.onclick=()=>act('map');
+  el.tools=$('<div id="tools"></div>');el.bag=$('<button class="chip">Bag</button>',el.tools);el.menu=$('<button class="chip">Menu</button>',el.tools);el.bag.onclick=()=>act('bag');el.menu.onclick=()=>act('menu');
+  el.hint=$('<div id="hint"></div>');el.keys=$('<div id="keys"></div>');el.bar=$('<div id="bar"></div>');el.toasts=$('<div id="toasts" aria-live="polite"></div>');
+  if(isTouch){$('<div id="stickhome"></div>');el.pad=$('<div id="pad"></div>')}
+  on('money',cash);on('bag',()=>bar(act));on('toast',toast);on('mail',()=>{sfx('mail');toast('New mail on your computer')});cash();bar(act);return el}
+function cash(){el.cash.querySelector('b').textContent='$'+Math.floor(S.money).toLocaleString('en-US')}
+export function status(ok,next){const t=ok?`Available · $${salary()*2}/min`:`Away · $${salary()}/min`;const q=el.cash.querySelector('q');if(q.textContent!==t){q.textContent=t;el.cash.querySelector('i').className=ok?'ok':''}}
+function bar(act){const n=isTouch?(innerWidth>innerHeight?(innerWidth>820?5:3):6):7;el.bar.innerHTML='';for(let i=0;i<Math.min(n,S.bag.length);i++){const b=S.bag[i];const s=$(`<button class="slot ${b?'':'empty'}" ${b?`aria-label="${nameOf(b.id,b.dim)}"`:'tabindex="-1"'}>${b?`<img alt="" src="${icon(b.id,b.dim,b.color)}"><b>${b.n}</b>`:''}<u>${i+1}</u></button>`,el.bar);s.onclick=()=>b&&act('slot',i)}}
+export function toast(t,c=''){const l=el.toasts;while(l.children.length>2)l.firstChild.remove();const e=$(`<div class="toast ${c}"></div>`,l);e.textContent=t;setTimeout(()=>e.remove(),3200)}
+let lastK='';
+export function prompts(title,sub,list,act){ // list: [id,label,key,main]
+  const k=title+'|'+sub+'|'+list.map(a=>a[0]+a[1]).join();if(k===lastK)return;lastK=k;
+  el.hint.innerHTML='';if(title){el.hint.append(title);if(sub)$(`<small></small>`,el.hint).textContent=sub}el.dot.classList.toggle('on',!!title);
+  if(el.pad){el.pad.innerHTML='';const hasMain=list.some(a=>a[3]),wide=innerWidth>innerHeight;let c=0;const cells=(hasMain?[[2,0],[2,1],...(wide?[[3,0],[3,1]]:[]),[0,2],[1,2],[2,2],[3,2],[0,3],[1,3]]:[[0,0],[1,0],[2,0]]);for(const[id,l,,main]of[...list].sort((a,b)=>(b[3]|0)-(a[3]|0))){const b=$(`<button class="${main?'main':''}"></button>`,el.pad);b.textContent=l;const[cx,cy]=main?[0,0]:cells[c++]||[3,3];b.style.setProperty('--x',cx);b.style.setProperty('--y',cy);const st=e=>{e.preventDefault();b.setPointerCapture?.(e.pointerId);act(id,true)},en=e=>{e.preventDefault();act(id,false)};b.addEventListener('pointerdown',st);b.addEventListener('pointerup',en);b.addEventListener('pointercancel',en)}}
+  else el.keys.innerHTML=list.filter(a=>a[2]).map(a=>`<span><kbd>${a[2]}</kbd>${a[1]}</span>`).join('')}
+export const goal=t=>{if(el.goal.textContent!==t){el.goal.textContent=t;el.goal.classList.toggle('hide',!t)}};
+const bubs=new Map();
+export function bubbles(list,proj){for(const[n,b]of bubs)if(!list.includes(n)){b.remove();bubs.delete(n)}for(const n of list){let b=bubs.get(n);if(!b){b=$('<div class="bub"><span></span><small></small></div>');b.lastChild.textContent=n.name;bubs.set(n,b)}if(b.firstChild.textContent!==n.say.t)b.firstChild.textContent=n.say.t;b.classList.toggle('mad',!!n.mad);const p=proj(n);b.style.display=p?'':'none';if(p)b.style.transform=`translate(${p[0]}px,${p[1]}px) translate(-50%,-100%)`}}
+export function showBag(act){const s=openSheet(`<div class="top"><h2>Bag</h2><button class="x">Close</button></div><div class="body"><div class="grid"></div></div>`),g=s.querySelector('.grid');
+  if(!S.bag.length)g.outerHTML='<p>Nothing in here yet. Order parts on the computer, or take what you like from the scrapyard at the east end of the road.</p>';
+  else S.bag.forEach((b,i)=>{const e=$(`<button class="item"><img alt="" src="${icon(b.id,b.dim,b.color)}"><b>${nameOf(b.id,b.dim)}</b><em>${b.n}</em></button>`,g);e.onclick=()=>{closeSheet();act('slot',i)}})}
+export const COLORS=['#c2372b','#e0762a','#e9b92f','#4f8f3f','#2d6a4f','#3b8ea5','#27548a','#5b3f7d','#d4739a','#f2efe6','#8c9296','#22262a'];
+export function showPaint(cb){const s=openSheet('<div class="top"><h2>Paint it</h2><button class="x">Close</button></div><div class="body"><div class="sw"></div><p><button class="alt" style="width:100%">Strip paint</button></p></div>','fit');for(const c of COLORS)$(`<button style="background:${c}" aria-label="Paint ${c}"></button>`,s.querySelector('.sw')).onclick=()=>{closeSheet();cb(c)};s.querySelector('.alt').onclick=()=>{closeSheet();cb(null)}}
+export function showMenu(o){const s=openSheet(`<div class="top"><h2>Menu</h2><button class="x">Back to it</button></div><div class="body set">
+ <div><b>Graphics</b><div class="seg" id="q">${['low','medium','high'].map(q=>`<button data-q="${q}" class="${o.q===q?'on':''}">${q[0].toUpperCase()+q.slice(1)}</button>`).join('')}</div><small>Changing this reloads the game. Your save is kept.</small></div>
+ <label>Look speed<input id="sens" type="range" min=".3" max="2.5" step=".05" value="${S.opts.sens}"></label><label>Volume<input id="vol" type="range" min="0" max="1" step=".05" value="${S.opts.vol}"></label>
+ <button class="alt" id="stuck">Take me home</button><button class="alt" id="wipe">Start over</button></div>`,'fit');
+ s.querySelector('#q').onclick=e=>{const q=e.target.dataset.q;if(q){S.opts.q=q;o.save();location.reload()}};s.querySelector('#sens').oninput=e=>S.opts.sens=+e.target.value;s.querySelector('#vol').oninput=e=>{S.opts.vol=+e.target.value;setVol(S.opts.vol)};s.querySelector('#stuck').onclick=()=>{closeSheet();o.home()};let sure=0;s.querySelector('#wipe').onclick=e=>{if(sure++)wipe();else e.target.textContent='Tap again to delete your save'}}

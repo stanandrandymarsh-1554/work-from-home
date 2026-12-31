@@ -1,0 +1,30 @@
+{
+  "name": "work-from-home",
+  "version": "1.0.0",
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "build:single": "vite build --mode single",
+    "preview": "vite preview",
+    "textures": "python3 tools/make_textures.py"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/stanandrandymarsh-1554/work-from-home.git"
+  },
+  "bugs": {
+    "url": "https://github.com/stanandrandymarsh-1554/work-from-home/issues"
+  },
+  "homepage": "https://github.com/stanandrandymarsh-1554/work-from-home#readme",
+  "dependencies": {
+    "@dimforge/rapier3d-compat": "^0.21.0",
+    "n8ao": "^2.1.2",
+    "three": "^0.188.0"
+  },
+  "devDependencies": {
+    "vite": "^8.4.6",
+    "vite-plugin-singlefile": "^2.3.4"
+  },
+  "private": "true",
+  "type": "module"
+}
