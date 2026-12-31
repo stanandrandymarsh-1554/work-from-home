@@ -1,13 +1,14 @@
 import * as THREE from 'three';
 import {GB,M,mat4,rng,prep} from './gfx.js';
 import {staticBox,staticCyl,world as phys} from './physics.js';
+import {interior} from './interior.js';
 import {LOTS,HOME,toWorld,FLOOR,SCRAP,END,STREET_TREES} from './layout.js';
 export const hard=[];           // world rects without grass: [x0,z0,x1,z1,kind]
 export const interact=[];       // {pos,r,label(),act()}
 export const piles=[];          // scrap piles you can rummage
 export const bushes=[];
 export const doors=[];
-export let computer;
+export {computer} from './interior.js';
 const W='#eeeeea';
 const slab=(gb,mat,c,x0,z0,x1,z1,top,h=.12)=>gb.box(mat,c,(x0+x1)/2,top-h/2,(z0+z1)/2,x1-x0,h,z1-z0,0,0,0,'n');
 
@@ -15,11 +16,16 @@ function wall(gb,o){ // axis aligned wall with rectangular openings
   const {ax='x',at,a,b,y0,y1,out=-1,open=[],color,ext='siding',inner=true,solid}=o;
   const rect=(u0,u1,v0,v1)=>{if(u1-u0<.01||v1-v0<.01)return;const u=(u0+u1)/2,v=(v0+v1)/2,l=u1-u0,h=v1-v0;
     const put=(mat,c,off,t)=>ax==='x'?gb.box(mat,c,u,v,at+off,l,h,t,0,0,0,'n'):gb.box(mat,c,at+off,v,u,t,h,l,0,0,0,'n');
-    put(ext,color,0,.14);if(inner)put('plaster',o.innerColor||'#d8d3c6',-out*.09,.04);
+    put(ext,color,0,.14);
     if(solid)solid(ax==='x'?[u,v,at-out*.03,l,h,.2]:[at-out*.03,v,u,.2,h,l]);};
+  if(inner){ // one seamless sheet of plaster with the openings cut out
+    const sh=new THREE.Shape(),ops=[...open].sort((p,q)=>p.u-q.u);sh.moveTo(a,y0);for(const p of ops)if(p.v<=y0+.01){const l=p.u-p.w/2,r=p.u+p.w/2;sh.lineTo(l,y0);sh.lineTo(l,p.v+p.h);sh.lineTo(r,p.v+p.h);sh.lineTo(r,y0)}sh.lineTo(b,y0);sh.lineTo(b,y1);sh.lineTo(a,y1);
+    for(const p of ops)if(p.v>y0+.01){const l=p.u-p.w/2,r=p.u+p.w/2,h=new THREE.Path();h.moveTo(l,p.v);h.lineTo(l,p.v+p.h);h.lineTo(r,p.v+p.h);h.lineTo(r,p.v);sh.holes.push(h)}
+    const g=new THREE.ExtrudeGeometry(sh,{depth:.04,bevelEnabled:false}).translate(0,0,-.02),c=at-out*.09;if(ax!=='x')g.rotateY(-Math.PI/2);gb.add('plaster',g,o.innerColor||'#e6e0d3',new THREE.Matrix4().makeTranslation(ax==='x'?0:c,0,ax==='x'?c:0))}
   let u=a;for(const p of [...open].sort((p,q)=>p.u-q.u)){const u0=p.u-p.w/2,u1=p.u+p.w/2;rect(u,u0,y0,y1);rect(u0,u1,y0,p.v);rect(u0,u1,p.v+p.h,y1);u=u1;
     const bx=(mat,c,du,dv,off,l,h,t)=>ax==='x'?gb.box(mat,c,p.u+du,p.v+dv,at+off,l,h,t):gb.box(mat,c,at+off,p.v+dv,p.u+du,t,h,l);
     const f=.09,e=out*.075;
+    if(inner){const dr=p.v<=y0+.01,o1=-out*.12,o2=-out*.05,c='#f1efe8';for(const s of[-1,1]){bx('trim',c,s*(p.w/2+.035),p.h/2,o1,.1,p.h+(dr?0:.02),.035);bx('trim',c,s*(p.w/2-.006),p.h/2,o2,.014,p.h,.15)}bx('trim',c,0,p.h+.045,o1,p.w+.2,.11,.045);bx('trim',c,0,p.h-.006,o2,p.w,.014,.15);if(!dr){bx('trim',c,0,-.02,-out*.13,p.w+.24,.035,.1);bx('trim',c,0,-.075,o1,p.w+.17,.08,.03);bx('trim',c,0,.006,o2,p.w,.014,.15)}}
     for(const s of[-1,1])bx('trim',W,s*(p.w/2+f/2-.02),p.h/2,e*.6,f,p.h+f*2,.2);
     bx('trim',W,0,p.h+f/2-.02,e*.6,p.w+f*2,f,.2);
     if(p.type==='win'){bx('trim',W,0,-f/2,e*.9,p.w+f*2+.1,f*.8,.26);
@@ -149,50 +155,7 @@ function playerYard(gb,flat,solid){
   gb.box('wood','#c9a878',-10.6,.86,37,.9,.08,3);for(const[a,b]of[[-.35,-1.35],[.35,-1.35],[-.35,1.35],[.35,1.35]])gb.box('wood','#b8966a',-10.6+a,.42,37+b,.1,.84,.1);gb.box('osb','#e8dcc8',-10.6,.3,37,.8,.03,2.8);solid([-10.6,.45,37,.9,.9,3]);
   gb.box('metal','#c84a35',-10.7,1.03,36.2,.4,.26,.6);gb.box('paint','#22282c',-10.6,.97,37.6,.3,.14,.22);
 }
-function interior(scene,l,solid){
-  const gb=new GB(new THREE.Matrix4().makeTranslation(l.x,0,0)),F=FLOOR,H=2.9,w='#d9d4c8';
-  gb.box('floor','#b98d62',-2,F-.02,22,13.8,.06,9.8,0,0,0,'x');solid([-2,F-.5+.01,22,13.8,1,9.8]);gb.box('plaster','#e9e7e1',-2,F+H,22,13.8,.05,9.8);solid([-2,F+H+.1,22,14,.2,10]);
-  for(const[x,z,sx,sz]of[[-2,17.13,14,.03],[-2,26.87,14,.03],[-8.87,22,.03,10],[4.87,22,.03,10]]){for(const s of sx>1?[[-5.8,6.6],[1.8,6.6]]:[[x,.03]])gb.box('trim','#e9e8e3',s[0],F+.08,z,s[1],.14,sz)}
-  // partition for the office
-  const part=(x,y,z,sx,sy,sz)=>{gb.box('plaster','#cfd3cf',x,y,z,sx,sy,sz);solid([x,y,z,sx,sy,sz])};
-  part(.4,F+H/2,18.4,.12,H,2.6);part(.4,F+H/2,21.75,.12,H,1.5);part(.4,F+2.55,20.35,.12,.7,1.3);part(2.7,F+H/2,22.5,4.6,H,.12);
-  for(const z of[19.7,21])gb.box('trim','#e9e8e3',.4,F+1.1,z,.18,2.2,.08);gb.box('trim','#e9e8e3',.4,F+2.2,20.35,.18,.08,1.38);
-  // desk
-  const dx=2.9,dz=21.9;gb.box('wood','#b88a5c',dx,F+.74,dz,1.9,.05,.8);for(const s of[-.88,.88])gb.box('paint','#25292c',dx+s,F+.36,dz,.05,.72,.7);
-  gb.box('plastic','#17191b',dx,F+1.17,dz+.16,.86,.52,.04);gb.box('paint','#22262a',dx,F+.85,dz+.2,.06,.2,.05);gb.box('paint','#22262a',dx,F+.775,dz+.18,.3,.02,.2);
-  gb.box('plastic','#2a2d30',dx-.05,F+.775,dz-.18,.44,.02,.15);for(let r=0;r<4;r++)for(let k=0;k<12;k++)gb.box('plastic','#3a3e42',dx-.24+k*.0345,F+.79,dz-.235+r*.034,.028,.012,.027);
-  gb.box('plastic','#24272a',dx+.32,F+.78,dz-.16,.06,.03,.1);gb.box('plastic','#1c1f22',dx-.75,F+.25,dz+.05,.2,.46,.44);
-  gb.cyl('trim','#d8d4c8',dx-.55,F+.82,dz-.1,.04,.035,.1,16);for(const[a,b,c]of[[.62,0,'#f2ecc0'],[.7,.12,'#f0b9b9']])gb.box('trim',c,dx+a,F+.768,dz-.1+b,.09,.004,.09,0,.3);
-  solid([dx,F+.38,dz,1.9,.76,.8]);
-  // chair
-  const cx=2.7,cz=20.7;gb.box('fabric','#2f3a40',cx,F+.48,cz,.5,.09,.5);gb.box('fabric','#2f3a40',cx,F+.86,cz-.26,.46,.58,.08,-.12);gb.cyl('chrome','#bbb',cx,F+.26,cz,.03,.03,.4,12);for(let i=0;i<5;i++){const a=i*1.257;gb.box('paint','#25292c',cx+Math.sin(a)*.14,F+.08,cz+Math.cos(a)*.14,.05,.04,.3,0,a);gb.sph('rubber','#222',cx+Math.sin(a)*.28,F+.04,cz+Math.cos(a)*.28,.035)}
-  gb.box('wood','#a67c52',4.55,F+1,18.6,.45,2,1.4);for(let s=0;s<4;s++){gb.box('trim','#22201c',4.42,F+.32+s*.48,18.6,.36,.4,1.3);let z=18.02;for(let k=0;k<11;k++){const t=.05+((k*37+s*17)%7)*.009;if(z>19.1)break;gb.box('fabric',['#8c3b2e','#31506b','#c9a55a','#476349','#ddd5c0','#5b3e5e'][(k+s*2)%6],4.3,F+.27+s*.48,z+t/2,.22,.26+((k*13)%5)*.012,t);z+=t+.004}}solid([4.55,F+1,18.6,.5,2,1.4]);
-  // living room
-  gb.box('fabric','#7f3f36',-5.4,F+.02,21.4,3.6,.02,2.6);gb.box('fabric','#caa98a',-5.4,F+.026,21.4,3.2,.02,2.2);
-  gb.box('fabric','#5c6a62',-5.4,F+.24,23,2.3,.4,.95);gb.box('fabric','#5c6a62',-5.4,F+.62,23.4,2.3,.55,.22,.1);for(const s of[-1,1]){gb.box('fabric','#5c6a62',-5.4+s*1.15,F+.4,23,.22,.62,.95);gb.box('fabric','#6a7970',-5.4+s*.52,F+.5,22.93,1,.16,.8)}gb.box('fabric','#c98a3c',-6.2,F+.74,23.1,.4,.36,.14,.3,.3);solid([-5.4,F+.4,23.1,2.5,.8,1]);
-  gb.box('wood','#9a7048',-5.4,F+.4,21.3,1.3,.05,.65);for(const a of[-.55,.55])for(const b of[-.24,.24])gb.box('wood','#87603c',-5.4+a,F+.2,21.3+b,.06,.4,.06);solid([-5.4,F+.2,21.3,1.3,.42,.65]);
-  gb.box('wood','#8a6442',-5.4,F+.25,17.5,2,.5,.42);gb.box('plastic','#0d0f10',-5.4,F+1.02,17.5,1.6,.92,.05);gb.box('plastic','#1b1e20',-5.4,F+.53,17.5,.5,.03,.24);solid([-5.4,F+.7,17.5,2,1.4,.42]);
-  // kitchen along the back wall
-  gb.box('trim','#e4e4df',-6.9,F+.44,26.5,3.6,.88,.6);gb.box('wood','#c49a6a',-6.9,F+.9,26.48,3.7,.05,.66);gb.box('metal','#dfe2e4',-8.35,F+.95,24.9,.75,1.9,.75);solid([-6.9,F+.45,26.5,3.6,.9,.6]);solid([-8.35,F+.95,24.9,.75,1.9,.75]);
-  for(let i=0;i<4;i++){gb.box('trim','#eeeeea',-8.25+i*.9,F+.45,26.19,.82,.76,.02);gb.box('chrome','#ccc',-7.95+i*.9,F+.74,26.17,.02,.12,.02)}gb.box('chrome','#c8cacc',-6.4,F+.93,26.45,.7,.02,.4);gb.cyl('chrome','#ddd',-6.4,F+1.07,26.66,.014,.014,.3,8);
-  gb.box('plastic','#2a2c2e',-7.7,F+1.02,26.5,.36,.22,.26);
-  // plant, pictures, ceiling lamps
-  gb.cyl('trim','#d7d2c6',4.4,F+.2,26.3,.2,.15,.4,18);bushes.push([4.4+l.x,26.3,.5,F+.42]);
-  for(const[x,y,z,sx,sz,c]of[[2.2,F+1.6,22.42,.8,.03,'#d7c3a0'],[-8.85,F+1.7,21.9,.03,1.1,'#88a0a8']]){gb.box('trim','#2b2622',x,y,z,sx+.03,.7,sz+.03);gb.box('trim',c,x+(sx<.1?.03:0),y,z-(sz<.1?.03:0),sx,.6,sz)}
-  for(const[x,z]of[[2.7,19.8],[-4.6,21.6],[-1,25]]){gb.cyl('glow','#fff',x,F+H-.06,z,.17,.17,.05,20)}
-  scene.add(gb.build());
-  for(const[x,z,i]of[[2.7,19.8,4.5],[-4.4,22,6]]){const p=new THREE.PointLight('#ffe2b4',i,9,1.5);p.position.set(l.x+x,F+1.95,z);scene.add(p)}
-  // glowing screen
-  const scr=new THREE.Mesh(new THREE.PlaneGeometry(.8,.45),new THREE.MeshBasicMaterial({map:screenTex(),toneMapped:false}));scr.position.set(l.x+dx,F+1.17,dz+.135);scr.rotation.y=Math.PI;scene.add(scr);
-  computer={pos:new THREE.Vector3(l.x+dx,F+1.17,dz),stand:new THREE.Vector3(l.x+dx,F,dz-1.05)};
-  // openable doors
-  for(const[z,o]of[[17,-1],[27,1]]){const g=new GB();g.box('trim','#7a2b22',.48,1.05,0,.96,2.1,.05);for(const[a,b,w2,h]of[[.26,.55,.3,.75],[.7,.55,.3,.75],[.26,1.45,.3,.7],[.7,1.45,.3,.7]])for(const s of[-1,1])g.box('trim','#86332a',a,b,s*.03,w2,h,.02);for(const s of[-1,1])g.sph('chrome','#d8b25a',.88,1.02,s*.07,.035);
-    const m=g.build();m.position.set(l.x-2.48,F,z);scene.add(m);const col=staticBox(l.x-2,F+1.05,z,.98,2.1,.08);
-    const d={m,open:0,to:0,col,o};doors.push(d);interact.push({pos:new THREE.Vector3(l.x-2,F+1.1,z),r:2.6,label:()=>d.to?'Close door':'Open door',act:()=>{d.to=d.to?0:1;col.setEnabled(!d.to)}})}
-}
 export function updateDoors(dt){for(const d of doors){d.open+=(d.to-d.open)*Math.min(1,dt*7);d.m.rotation.y=d.o*d.open*1.75}}
-function screenTex(){const c=document.createElement('canvas');c.width=512;c.height=288;const x=c.getContext('2d');const g=x.createLinearGradient(0,0,0,288);g.addColorStop(0,'#2f6f78');g.addColorStop(1,'#173a42');x.fillStyle=g;x.fillRect(0,0,512,288);x.fillStyle='#f4f1e8';x.fillRect(70,40,300,190);x.fillStyle='#d2542f';x.fillRect(70,40,300,26);x.fillStyle='#fff';x.font='700 16px system-ui';x.fillText('PartsBay',80,59);for(let i=0;i<8;i++){x.fillStyle=['#c9a878','#8b949a','#b0462f','#5b7a5a'][i%4];x.fillRect(84+(i%4)*70,80+Math.floor(i/4)*72,58,46);x.fillStyle='#888';x.fillRect(84+(i%4)*70,132+Math.floor(i/4)*72,40,5)}x.fillStyle='#0d1b1ecc';x.fillRect(0,264,512,24);const t=new THREE.CanvasTexture(c);t.colorSpace=THREE.SRGBColorSpace;return t}
-
 function scrapyard(scene){
   const {x0,x1,z0,z1}=SCRAP,gb=new GB(),r=rng(42);slab(gb,'dirt','#e6ddd0',x0,z0,x1,z1,.02);slab(gb,'dirt','#e6ddd0',79.5,4.1,88.5,z0,.05);hard.push([x0,z0,x1,z1,'dirt'],[79.4,4,88.6,z0,'dirt']);
   const run=(ax,at,a,b)=>{const L=b-a,n=Math.round(L/.24);for(let i=0;i<n;i++){const u=a+(i+.5)*L/n,o=(i%2)*.05,h=2.5+((i*7)%11)*.006;const c=['#b9b2a8','#a39a90','#c7bfb4'][Math.floor(i/9)%3];ax==='x'?gb.box(Math.floor(i/9)%4?'rust':'metal',c,u,h/2,at+o,L/n+.01,h,.03,0,0,0,'n'):gb.box(Math.floor(i/9)%4?'rust':'metal',c,at+o,h/2,u,.03,h,L/n+.01,0,0,0,'n')}ax==='x'?staticBox((a+b)/2,1.5,at,L,3,.15):staticBox(at,1.5,(a+b)/2,.15,3,L)};

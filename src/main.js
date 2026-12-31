@@ -3,6 +3,7 @@ import * as THREE from 'three';
 import {initMaterials,makeSky,uniforms,manager,M} from './gfx.js';
 import {initPhysics,world,RAPIER} from './physics.js';
 import {buildWorld,interact,piles,computer,updateDoors} from './world.js';
+import {interior} from './interior.js';
 import {buildNature,initFx,updateFx,updateNature,chopTree,burst,trees,treeHooks,TREE_COL} from './nature.js';
 import {PARTS,partMesh,nameOf} from './parts.js';
 import * as B from './build.js';
@@ -18,7 +19,7 @@ const V=THREE.Vector3,cv=document.getElementById('c'),Qs=new URLSearchParams(loc
 const q=Qs.get('q')||S.opts.q||(U.isTouch?'medium':'high');
 const QUAL={low:{dpr:1,grass:9000,grassSize:20,leaves:1600,sh:1024,range:24},medium:{dpr:1.75,grass:30000,grassSize:27,leaves:4200,sh:2048,range:30},high:{dpr:2,grass:78000,grassSize:42,leaves:7000,sh:4096,range:40,post:1}}[q];
 const renderer=new THREE.WebGLRenderer({canvas:cv,antialias:!QUAL.post,powerPreference:'high-performance'});
-renderer.toneMapping=THREE.ACESFilmicToneMapping;renderer.toneMappingExposure=.92;renderer.shadowMap.enabled=true;renderer.shadowMap.type=THREE.PCFShadowMap;
+renderer.toneMapping=THREE.ACESFilmicToneMapping;renderer.toneMappingExposure=1;renderer.shadowMap.enabled=true;renderer.shadowMap.type=THREE.PCFShadowMap;
 const scene=new THREE.Scene(),camera=new THREE.PerspectiveCamera(70,1,.05,420);scene.add(camera);
 let dpr=Math.min(devicePixelRatio||1,QUAL.dpr),composer=null;
 const startEl=U.$('<div id="start"><h1>Work from home</h1><p>One easy job. One big garden. A scrapyard at the end of the road. Build whatever you want.</p><div class="load"><i></i></div></div>');
@@ -123,7 +124,7 @@ addEventListener('visibilitychange',()=>{if(document.hidden&&started)doSave()});
 // ---------- goals
 function goalText(){if(!S.seen.pc)return'Go into your house and use the computer in the office.';if(S.tasks<3)return`Do some "work" on the computer (${S.tasks}/3).`;if(!S.seen.order)return'Order some parts on PartsBay.';if(!S.seen.opened)return S.orders.length?'Wait for the van, then open the box in your driveway.':'Order some parts on PartsBay.';if((S.fixed||0)<5)return`Build something. Fix 5 parts together (${S.fixed||0}/5).`;if(!S.seen.scrap)return'Walk east to the scrapyard. Everything there is free.';if(!S.seen.drive)return'Put wheels, an engine and a seat on something, then sit in it.';return''}
 // ---------- icons
-function iconMaker(){const sc=new THREE.Scene();sc.environment=scene.environment;sc.environmentIntensity=.9;const l=new THREE.DirectionalLight('#fff',3);l.position.set(-2,4,3);sc.add(l);const c=new THREE.PerspectiveCamera(24,1,.1,50),S1=144,rt=new THREE.WebGLRenderTarget(S1,S1,{samples:4,colorSpace:THREE.SRGBColorSpace}),buf=new Uint8Array(S1*S1*4),can=document.createElement('canvas');can.width=can.height=S1;const x=can.getContext('2d');
+function iconMaker(){const sc=new THREE.Scene();sc.environment=scene.environment;sc.environmentIntensity=.9;const l=new THREE.DirectionalLight('#fff',3);l.position.set(-2,4,3);sc.add(l,new THREE.HemisphereLight('#fff','#ccc',scene.environment?.5:1.4));const c=new THREE.PerspectiveCamera(24,1,.1,50),S1=144,rt=new THREE.WebGLRenderTarget(S1,S1,{samples:4,colorSpace:THREE.SRGBColorSpace}),buf=new Uint8Array(S1*S1*4),can=document.createElement('canvas');can.width=can.height=S1;const x=can.getContext('2d');
   return(id,dim,color)=>{const m=partMesh(id,dim,color);sc.add(m);const b=new THREE.Box3().setFromObject(m),s=b.getBoundingSphere(new THREE.Sphere());const r=s.radius/Math.sin(.2)*.86;c.position.set(s.center.x+r*.5,s.center.y+r*.42,s.center.z+r*.76);c.lookAt(s.center);const tm=renderer.toneMapping,cc=new THREE.Color();renderer.getClearColor(cc);const ca=renderer.getClearAlpha();renderer.setClearColor(0,0);renderer.setRenderTarget(rt);renderer.clear();renderer.render(sc,c);renderer.readRenderTargetPixels(rt,0,0,S1,S1,buf);renderer.setRenderTarget(null);renderer.setClearColor(cc,ca);sc.remove(m);
     const im=x.createImageData(S1,S1),g=v=>{v=v/255;v=v*1.15;v=v/(1+v*.25);return Math.min(255,255*(v<=.0031308?v*12.92:1.055*Math.pow(v,1/2.4)-.055))};for(let y=0;y<S1;y++)for(let i=0;i<S1;i++){const a=((S1-1-y)*S1+i)*4,o=(y*S1+i)*4;for(let k=0;k<3;k++)im.data[o+k]=rt.texture.colorSpace===THREE.SRGBColorSpace?Math.min(255,buf[a+k]*1.05):g(buf[a+k]);im.data[o+3]=buf[a+3]}x.putImageData(im,0,0);return can.toDataURL()}}
 // ---------- main loop
@@ -171,7 +172,7 @@ async function boot(){
   await texReady;for(const s of S.bag)U.icon(s.id,s.dim,s.color);if(S.bag.length)emit('bag');
   startEl.querySelector('.load').remove();const b=U.$(`<button class="go">${hadSave?'Carry on':'Clock in'}</button>`,startEl);U.$(`<small>${U.isTouch?'Left thumb walks, right thumb looks. Push the stick further to run.':'WASD to walk, mouse to look, click to take and fix. Shift runs.'}</small>`,startEl);
   b.onclick=()=>{startAudio();startEl.remove();started=true;for(const k of Object.keys(hudEl))hudEl[k].classList?.remove('hide');document.getElementById('stickhome')?.classList.remove('hide');if(!U.isTouch)try{cv.requestPointerLock()?.catch?.(()=>{noLock=true})}catch(e){noLock=true}};
-  requestAnimationFrame(frame);window.game={S,B,P,npcs,act,trees,world,piles,THREE,camera,scene,renderer,keys,hold,inp,get focus(){return focus},teleport,order,treeFelled,chopTree,setRes(d){dpr=d;resize()}};document.body.dataset.ready=1;
+  requestAnimationFrame(frame);window.game={tris:()=>interior.tris,S,B,P,npcs,act,trees,world,piles,THREE,camera,scene,renderer,keys,hold,inp,get focus(){return focus},teleport,order,treeFelled,chopTree,setRes(d){dpr=d;resize()}};document.body.dataset.ready=1;
 }
 boot().catch(e=>{console.error(e);const l=startEl.querySelector('.load');if(l)l.outerHTML='<p>The game could not start. It needs a browser with WebGL 2. Try updating, or reload the page.</p>'});
 if('serviceWorker'in navigator&&import.meta.env.PROD&&location.protocol==='https:'&&!window.__SINGLE__)addEventListener('load',()=>navigator.serviceWorker.register('/sw.js').catch(()=>{}));
