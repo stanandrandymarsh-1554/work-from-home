@@ -47,7 +47,12 @@ A piece joins whatever it touches, and the label under the dot says what will ha
 - On a wheel, or through its hub: solid, spins with the wheel.
 - A wheel on a pipe: they spin together. If the pipe is fixed to a frame, it becomes an axle and turns in it.
 - A wheel on anything else, or a frame on top of an axle: turns freely.
+- A wheel on a pipe that sticks out of another wheel's side: rolls on its own, and has its own setting. If the other wheel lies flat, it steers with left and right.
 - On the engine's shaft (either end): driven. Start the engine, or sit in the seat and drive.
+
+## Credits
+
+The hands are the right arm of the [MakeHuman](http://www.makehumancommunity.org) base body and skin (CC0), taken from the npm package `ara3d-data` and posed by `tools/make_hands.py`.
 
 ## Where things are
 

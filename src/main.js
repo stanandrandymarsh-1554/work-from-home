@@ -68,7 +68,7 @@ U.hooks(()=>{document.exitPointerLock?.();for(const k in keys)keys[k]=0},()=>{if
 
 // ---------- what you are looking at
 let ctl=[],ctlOpen=false,ctlT=0;
-function setFree(p,v){p.free=v;const w=B.partPose(p).p;p.asm.body.wakeUp();burst(w.x,w.y,w.z,10,v?'#e8eceb':'#7be086',.9,.05);sfx('click')}
+function setFree(p,v){if(B.driven(p))B.setFree(p,v);else p.free=v;const w=B.partPose(p).p;p.asm.body.wakeUp();burst(w.x,w.y,w.z,10,v?'#e8eceb':'#7be086',.9,.05);sfx('click')}
 let focus=null,chopCd=0,rummage=null;const dir=new V(),right=new V(),tmp=new V();
 const inCone=(p,r,c)=>{tmp.copy(p).sub(camera.position);const d=tmp.length();return d<r&&(d<.5||tmp.dot(dir)/d>c)};
 function findFocus(){
@@ -85,13 +85,13 @@ const cutOk=p=>!!PARTS[p.id].cut&&!p.asm.contents;
 const root=p=>B.rootOf(p.asm);let join=null,joinT=0;
 function joinText(){const j=join;if(!j)return['',''];const n=j.on?nameOf(j.on,j.dim):'';return j.drives?['Motor drives: '+nameOf(j.drives),'spins when the engine runs']:j.mode==='motor'?['On the motor shaft','spins when the engine runs']:j.mode==='spin'?['Turns freely on: '+n,'']:j.mode==='solid'?[(j.spins?'Spins with: ':'Fixed to: ')+n,'']:j.mode==='pin'&&j.air?['Pinned in mid-air','touching nothing']:['','']}
 function options(){ // [id,label,key,main]
-  if(U.sheetOpen()||B.held.adj)return[];if(B.drive.seat){const l=[['interact','Get out','E'],['controls',ctlOpen?'Hide controls':'Controls','C']];if(ctl.some(c=>c.kind==='rocket'&&!c.p.free))l.push(['boost','Boost','Shift']);if(ctl.some(c=>c.kind==='prop'&&!c.p.free))l.push(['lift','Lift','Space']);return l}
+  if(U.sheetOpen()||B.held.adj)return[];if(B.drive.seat){const l=[['interact','Get out','E'],['controls',ctlOpen?'Hide controls':'Controls','C']];if(ctl.some(c=>c.kind==='rocket'&&!c.free))l.push(['boost','Boost','Shift']);if(ctl.some(c=>c.kind==='prop'&&!c.free))l.push(['lift','Lift','Space']);return l}
   if(B.held.bp){const s=B.held.snap,w=PARTS[B.held.bp.parts[0].id].wheel&&B.held.bp.parts.length===1,part=B.held.hit?.part;return[['primary',s?(w&&!part?'Put down':'Fix here'):'Let go','Click',1],['adjust','Adjust','N'],...(join?.can?[['joint',/spin|motor/.test(join.mode)?'Make solid':'Make it turn','J']]:[]),['rotate','Turn','R'],['tip','Tip over','T'],['drop','Drop loose','G'],['stash','To bag','X'],['throw','Throw','Q'],...(PARTS[B.held.bp.parts[0].id].cut&&B.held.bp.parts.length===1?[['cut','Cut','C']]:[])]}
   const j=['jump','Jump','Space'],f=focus;if(!f)return U.isTouch?[j]:[];
   if(f.t==='npc')return[['interact','Say hi','E',1],j];if(f.t==='pc')return[['interact','Sit down','E',1]];if(f.t==='int')return[['interact',f.i.label(),'E',1],j];
   if(f.t==='pile')return f.p.ready>now?[j]:[['interact','Rummage','E',1],j];if(f.t==='tree')return[['primary','Chop','Click',1],j];
   if(f.t==='part'){const p=f.p,d=PARTS[p.id],a=root(p);if(p.asm.contents)return[['interact','Open','E',1],j];const l=[];if(d.seat)l.push(['interact','Sit','E',1],['primary','Take','Click']);else{l.push(['primary','Take','Click',1]);if(d.toggle||d.rocket||d.prop)l.push(['interact',d.engine?(p.on?'Stop engine':'Start engine'):p.on?'Switch off':'Switch on','E'])}
-    l.push(['adjust','Adjust','N']);{const o=B.driven(p);if(o)l.push(['free',o.free?'Connect drive':'Spin freely','L'])}if(B.count(a)>1)l.push(['whole','Carry whole','V']);l.push(['pin',a.pinned?'Unpin':'Pin down','F']);if(cutOk(p))l.push(['cut',PARTS[p.id].cut===3?'Saw planks':'Cut in half','C']);l.push(['paint','Paint','P'],j);return l}
+    l.push(['adjust','Adjust','N']);{const o=B.driven(p);if(o)l.push(['free',B.isFree(o)?(B.steers(o)?'Connect steering':'Connect drive'):(B.steers(o)?'Swivel freely':'Spin freely'),'L'])}if(B.count(a)>1)l.push(['whole','Carry whole','V']);l.push(['pin',a.pinned?'Unpin':'Pin down','F']);if(cutOk(p))l.push(['cut',PARTS[p.id].cut===3?'Saw planks':'Cut in half','C']);l.push(['paint','Paint','P'],j);return l}
   return[j]}
 function title(){const f=focus;if(U.sheetOpen())return['',''];if(B.held.bp)return joinText();if(!f||f.t==='drive')return['',''];
   if(f.t==='npc')return[f.n.name,'neighbour'];if(f.t==='pc')return['Your computer','work, parts, mail'];if(f.t==='int')return[f.i.label(),''];if(f.t==='pile')return['Scrap heap',f.p.ready>now?'picked clean for now':'who knows what is in there'];
@@ -103,8 +103,8 @@ function act(id,down){
   if(id==='undo'){if(down===false||U.sheetOpen())return;if(B.drive.seat)return U.toast('Get out first');rep=null;const r=undo();if(!r)return U.toast('Nothing to undo');if(r.adj&&r.adj.p.distanceTo(P.pos)<7){B.held.adj={...r.adj,from:false};B.held.snap=true}sfx('pick');U.toast('Undone');noTake=now+.4;return}
   if(id.startsWith('adj:')){if(down===false){if(rep?.id===id)rep=null}else if(B.held.adj){B.nudge(id.slice(4),adjStep,right);sfx('click');rep={id,t:.38}}return}
   if(id==='controls'){if(down===false||!B.drive.seat)return;ctlOpen=!ctlOpen;ctlT=0;sfx('click');return}
-  if(id==='ctl:all'){const w=ctl.filter(c=>c.kind==='wheel'),v=w.some(c=>!c.p.free);for(const c of w)setFree(c.p,v);ctlT=0;return}
-  if(id.startsWith('ctl:')){const c=ctl[+id.slice(4)];if(!c||down===false||!B.asms.has(c.p.asm))return;if(c.kind==='engine'){c.p.on=!c.p.on;c.p.asm.body.wakeUp();sfx('click')}else setFree(c.p,!c.p.free);ctlT=0;return}
+  if(id==='ctl:all'){const w=ctl.filter(c=>c.kind==='wheel'),v=w.some(c=>!c.free);for(const c of w)setFree(c.p,v);ctlT=0;return}
+  if(id.startsWith('ctl:')){const c=ctl[+id.slice(4)];if(!c||down===false||!B.asms.has(c.p.asm))return;if(c.kind==='engine'){c.p.on=!c.p.on;c.p.asm.body.wakeUp();sfx('click')}else setFree(c.p,!c.free);ctlT=0;return}
   if(id==='step'){adjStep=(adjStep+1)%3;sfx('click');return}
   if(id==='unadjust'){if(!B.held.adj)return;rep=null;if(B.held.adj.from){undo();U.toast('Put back')}else B.stopAdjust();noTake=now+.4;return}
   if(down!==false&&UNDO.has(id)&&!U.sheetOpen()&&!B.drive.seat){const p=focus?.t==='part'?focus.p:null;if(!p?.asm.contents&&(B.held.bp||p||id==='slot')){const f=()=>doAct(id,down);if(p)f.asm=root(p);record(B.held.bp?B.held.p:p?p.asm.pos:P.pos,f);return}}
@@ -133,7 +133,7 @@ function doAct(id,down){
   if(id==='primary'){if(now<noTake)return;B.holdPart(B.take(p));sfx('pick');hold.primary=0}
   if(id==='interact'){if(d.seat){B.drive.seat=p;P.yaw=0;P.pitch=0;const a=p.asm;if(a.pinned&&a.wheels.some(w=>w.parts.some(x=>PARTS[x.id].wheel))){a.parts.forEach(x=>x.pinned=false);a.fix()}P.col.setEnabled(false);sfx('door');S.seen.drive=1;ctlT=0;if(stick){stick.el.remove();stick=null}inp.sx=inp.sz=0}
     else if(d.toggle||d.rocket||d.prop){p.on=!p.on;if(p.light)p.light.intensity=p.on?6:0;p.asm.body.wakeUp();sfx('click')}}
-  if(id==='free'){const o=B.driven(p);if(o){setFree(o,!o.free);U.toast(o.free?'Disconnected. It spins freely.':'Connected to the seat again.')}}
+  if(id==='free'){const o=B.driven(p);if(o){const v=!B.isFree(o);setFree(o,v);U.toast(v?'Disconnected. It spins freely.':'Connected to the seat again.')}}
   if(id==='whole'){B.hold(B.takeAll(p.asm));sfx('pick')}
   if(id==='pin'){U.toast(B.togglePin(p)?'Pinned down':'Unpinned');sfx('fix')}
   if(id==='paint'){if(S.upgrades.paint)U.showPaint(c=>{if(B.asms.has(p.asm)){const f=()=>B.recolor(p,c);f.asm=root(p);record(p.asm.pos,f);sfx('click')}});else U.toast('Buy the paint set on PartsBay first (Extras)')}
@@ -154,7 +154,7 @@ function restock(n,far){for(let i=0;i<n;i++){let x,z,k=0;do{x=SCRAP.x0+3+Math.ra
   const id=pick(LOOSE);B.spawn(id,x,.75,z,{scrap:true,q:new THREE.Quaternion().setFromAxisAngle(new V(0,1,0),Math.random()*6.28)})}}
 const stockLeft=()=>[...B.asms].filter(a=>a.scrap&&inScrap(a.group.position.x,a.group.position.z)).length;
 // ---------- saving
-function doSave(){S.builds=B.saveBuilds(a=>a.contents||(a.scrap&&inScrap(a.group.position.x,a.group.position.z)));if(B.held.bp)S.builds.push({bp:B.held.bp,p:[P.pos.x,1.2,P.pos.z],q:[0,0,0,1]});if(!B.drive.seat)S.pos=[P.pos.x,P.pos.y,P.pos.z,P.yaw];save()}
+function doSave(){S.builds=B.saveBuilds(a=>a.contents||(a.scrap&&inScrap(a.group.position.x,a.group.position.z)));if(B.held.bp)S.builds.push({v:2,bp:B.held.bp,p:[P.pos.x,1.2,P.pos.z],q:[0,0,0,1]});if(!B.drive.seat)S.pos=[P.pos.x,P.pos.y,P.pos.z,P.yaw];save()}
 addEventListener('visibilitychange',()=>{if(document.hidden&&started)doSave()});addEventListener('pagehide',()=>started&&doSave());
 // ---------- goals
 function goalText(){if(!S.seen.pc)return'Go into your house and use the computer in the office.';if(S.tasks<3)return`Do some "work" on the computer (${S.tasks}/3).`;if(!S.seen.order)return'Order some parts on PartsBay.';if(!S.seen.opened)return S.orders.length?'Wait for the van, then open the box in your driveway.':'Order some parts on PartsBay.';if((S.fixed||0)<5)return`Build something. Fix 5 parts together (${S.fixed||0}/5).`;if(!S.seen.scrap)return'Walk east to the scrapyard. Everything there is free.';if(!S.seen.drive)return'Put wheels, an engine and a seat on something, then sit in it.';return''}

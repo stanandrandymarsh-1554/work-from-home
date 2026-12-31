@@ -5,7 +5,7 @@ export const $=(h,p=ui)=>{const t=document.createElement('template');t.innerHTML
 const ui=document.getElementById('ui');const el={};let active=()=>false;
 export const isTouch=matchMedia('(pointer:coarse)').matches||/[?&]touch/.test(location.search);
 const icons=new Map();let iconFn=()=>'';export const setIconFn=f=>iconFn=f;
-export const icon=(id,dim,color)=>{const k=keyOf(id,dim,color);if(!icons.has(k))icons.set(k,iconFn(id,dim,color));return icons.get(k)};
+export const icon=(id,dim,color)=>{const k=keyOf(id,dim,color);if(!icons.has(k)){const u=iconFn(id,dim,color);if(!u)return'data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7';icons.set(k,u)}return icons.get(k)};
 let sheet=null,onOpen=()=>{},onClose=()=>{};export const sheetOpen=()=>!!sheet;
 export function openSheet(html,cls=''){closeSheet(true);sheet=$(`<div class="sheet">${`<div class="win ${cls}" role="dialog">${html}</div>`}</div>`);sheet.addEventListener('click',e=>{if(e.target===sheet||e.target.closest('.x'))closeSheet()});onOpen();return sheet}
 export function closeSheet(q){if(sheet){sheet.remove();sheet=null;if(!q)onClose()}}
@@ -42,10 +42,10 @@ export function driving(on,set){if(document.body.classList.contains('driving')==
   steer=[mk('steer',[['Steer left',-90],['Steer right',90]],'x'),mk('pedals',[['Forward',0],['Reverse',180]],'z')]}
 let ctlKey='';
 export function controls(list,act){if(!list){if(el.ctl){el.ctl.remove();el.ctl=null;ctlKey=''}return}
-  const st=c=>c.kind==='engine'?(c.p.on?['Always running',1]:['Runs with the arrows',0]):c.p.free?[c.kind==='wheel'||c.kind==='shaft'?'Free':'Disconnected',0]:[c.kind==='wheel'?'Driven':'Connected',1],k=list.map(c=>c.name+st(c)[0]).join();if(el.ctl&&k===ctlKey)return;ctlKey=k;
+  const st=c=>c.kind==='engine'?(c.p.on?['Always running',1]:['Runs with the arrows',0]):c.free?[/wheel|swivel|shaft/.test(c.kind)?'Free':'Disconnected',0]:[c.kind==='wheel'?'Driven':c.kind==='swivel'?'Steers':'Connected',1],k=list.map(c=>c.name+st(c)[0]).join();if(el.ctl&&k===ctlKey)return;ctlKey=k;
   el.ctl??=$('<div id="ctl"></div>');el.ctl.innerHTML='';const row=(h,on,id)=>{const b=$(`<button class="${on?'on':''}" aria-pressed="${!!on}">${h}</button>`,el.ctl);b.onclick=()=>act(id,true)};
   list.forEach((c,i)=>{const[t,on]=st(c);row(`<b>${isTouch||i>8?'':`<kbd>${i+1}</kbd>`}${c.name}</b><span>${t}</span>`,on,'ctl:'+i)});
-  const w=list.filter(c=>c.kind==='wheel');if(w.length>1)row(`<b>${w.some(c=>!c.p.free)?'Free all wheels':'Drive all wheels'}</b>`,0,'ctl:all');if(!list.length)$('<p>Nothing to control yet. Add wheels, a rocket or a propeller.</p>',el.ctl)}
+  const w=list.filter(c=>c.kind==='wheel');if(w.length>1)row(`<b>${w.some(c=>!c.free)?'Free all wheels':'Drive all wheels'}</b>`,0,'ctl:all');if(!list.length)$('<p>Nothing to control yet. Add wheels, a rocket or a propeller.</p>',el.ctl)}
 let lastK='';
 export function prompts(title,sub,list,act){ // list: [id,label,key,main]
   const k=title+'|'+sub+'|'+list.map(a=>a[0]+a[1]).join();if(k===lastK)return;lastK=k;

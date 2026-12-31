@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import {GB,M,manager} from './gfx.js';
 import handsUrl from './hands.bin?url';
+import skinUrl from './tex/hand.jpg';
 import {RAPIER,world,GRP} from './physics.js';
 import {colMap,partPose,drive} from './build.js';
 import {PARTS} from './parts.js';
@@ -8,12 +9,11 @@ import {sfx} from './audio.js';
 const V=THREE.Vector3;
 export const P={pos:new V(-2,.95,31),yaw:Math.PI,pitch:-.08,vy:0,ground:false,body:null,col:null,ctl:null,bob:0,sp:0};
 export const EYE=.72;let hand,mug,axe,swing=0,fpA;
-// sculpted in tools/make_hands.py
+// MakeHuman's right hand (CC0), posed by tools/make_hands.py
 async function loadHands(to){manager.itemStart('hands');try{let b;if(handsUrl.startsWith('data:')){const t=atob(handsUrl.slice(handsUrl.indexOf(',')+1));const u=new Uint8Array(t.length);for(let i=0;i<t.length;i++)u[i]=t.charCodeAt(i);b=u.buffer}else b=await(await fetch(handsUrl)).arrayBuffer();
-  const mat=new THREE.MeshStandardMaterial({vertexColors:true,roughness:.58,normalMap:M.concrete.normalMap,normalScale:new THREE.Vector2(.22,.22),envMapIntensity:.8});let o=0;const c=new THREE.Color();
-  for(const[g,x,y,z]of to){const d=new DataView(b,o,8),n=d.getUint32(0,true),t=d.getUint32(4,true);o+=8;const p=new Int16Array(b,o,n*3),nn=new Int8Array(b,o+n*6,n*3),cc=new Uint8Array(b,o+n*9,n*3);o+=n*12;const ix=new Uint16Array(b,o,t*3);o+=Math.ceil(t*6/4)*4;
-    const pos=new Float32Array(n*3),nor=new Float32Array(n*3),col=new Float32Array(n*3),uv=new Float32Array(n*2);for(let i=0;i<n*3;i++){pos[i]=p[i]/1e5;nor[i]=nn[i]/127}for(let i=0;i<n;i++){c.setRGB(cc[i*3]/255,cc[i*3+1]/255,cc[i*3+2]/255,THREE.SRGBColorSpace);col.set([c.r,c.g,c.b],i*3);uv[i*2]=(pos[i*3]+pos[i*3+2])*9;uv[i*2+1]=(pos[i*3+1]+pos[i*3+2]*.4)*9}
-    const G=new THREE.BufferGeometry();for(const[k,a,s]of[['position',pos,3],['normal',nor,3],['color',col,3],['uv',uv,2]])G.setAttribute(k,new THREE.BufferAttribute(a,s));G.setIndex(new THREE.BufferAttribute(ix.slice(),1));const m=new THREE.Mesh(G,mat);m.position.set(x,y,z);m.frustumCulled=false;g.add(m)}
+  const map=new THREE.TextureLoader(manager).load(skinUrl);map.colorSpace=THREE.SRGBColorSpace;map.anisotropy=8;const mat=new THREE.MeshStandardMaterial({map,roughness:.6,envMapIntensity:.8});let o=0;
+  for(const[g,x,y,z]of to){const d=new DataView(b,o,8),n=d.getUint32(0,true),t=d.getUint32(4,true);o+=8;const p=new Int16Array(b,o,n*3),u=new Int16Array(b,o+n*6,n*2),nn=new Int8Array(b,o+n*10,n*3);o+=Math.ceil(n*13/4)*4;const ix=new Uint16Array(b,o,t*3);o+=Math.ceil(t*6/4)*4;
+    const G=new THREE.BufferGeometry();G.setAttribute('position',new THREE.BufferAttribute(Float32Array.from(p,v=>v/1e5),3));G.setAttribute('uv',new THREE.BufferAttribute(Float32Array.from(u,v=>v/32767),2));G.setAttribute('normal',new THREE.BufferAttribute(Float32Array.from(nn,v=>v/127),3));G.setIndex(new THREE.BufferAttribute(ix.slice(),1));const m=new THREE.Mesh(G,mat);m.position.set(x,y,z);m.frustumCulled=false;g.add(m)}
 }catch(e){console.warn('hands',e)}manager.itemEnd('hands')}
 function sleeve(g,w,a){ // knitted jumper: ribbed cuff, soft folds
   const W=new V(...w),d=new V(...a).sub(W),ax=d.clone().normalize(),u=new V(0,1,0).addScaledVector(ax,-ax.y).normalize(),v=new V().crossVectors(ax,u),N=56,K=60,pos=[],uv=[],ix=[];
@@ -29,10 +29,10 @@ export function initPlayer(camera){
   { const m=new GB(),x=-.078,y=.005,z=-.035,R=.0405;
     m.lathe('paint','#e9e5da',x,y-.05,z,[[0,0],[.034,0],[.037,.003],[.0385,.012],[R,.03],[R,.096],[.0398,.0985],[.038,.0985],[.0368,.096],[.0368,.02]],44);m.cyl('rubber','#3a2114',x,y+.037,z,.0368,.0368,.002,30);
     const c=(d,r,h)=>{const a=d*Math.PI/180;return[x+Math.cos(a)*r,y+h,z-Math.sin(a)*r]};m.tube('paint','#e9e5da',[c(203,.038,.029),c(203,.052,.034),c(203,.066,.022),c(203,.069,-.002),c(203,.06,-.022),c(203,.038,-.028)],.0052,30,10);
-    mug.add(m.build(false),label(x,y-.004,z,R+.0004));mug.rotation.set(.12,.22,.06);sleeve(mug,[x+.092,y-.026,z+.062],[x+.15,y-.085,z+.22]) }
+    mug.add(m.build(false),label(x,y-.004,z,R+.0004));mug.rotation.set(.12,.22,.06);sleeve(mug,[x+.088,y-.008,z+.037],[x+.209,y-.085,z+.212]) }
   { const g=new GB(),x=-.022,z=-.02;g.cyl('wood','#f0d2a0',x,.15,z,.0125,.0145,.62,16);g.rb('metal','#8a9298',x,.42,z-.025,.026,.075,.1,.006);
     const s=new THREE.Shape();s.moveTo(0,-.034);s.lineTo(.05,-.05);s.quadraticCurveTo(.072,0,.05,.058);s.lineTo(0,.036);s.closePath();g.add('chrome',new THREE.ExtrudeGeometry(s,{depth:.012,bevelEnabled:true,bevelSize:.003,bevelThickness:.005,bevelSegments:2}).translate(0,0,-.006).rotateY(Math.PI/2),'#dfe4e8',new THREE.Matrix4().makeTranslation(x,.42,z-.07));g.rb('paint','#b5382c',x,.42,z-.02,.029,.05,.06,.006);
-    axe.add(g.build(false));axe.rotation.set(-.35,.25,.1);sleeve(axe,[x+.066,-.03,z+.06],[x+.115,-.1,z+.21]) }
+    axe.add(g.build(false));axe.rotation.set(-.35,.25,.1);sleeve(axe,[x+.0615,-.017,z+.053],[x+.149,-.119,z+.235]) }
   loadHands([[mug,-.078,.005,-.035],[axe,-.022,0,-.02]]);
   hand.add(mug,axe);hand.traverse(o=>{if(o.isMesh){o.receiveShadow=false;o.frustumCulled=false}});
 }
