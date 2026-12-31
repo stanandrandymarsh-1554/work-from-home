@@ -51,11 +51,12 @@ const locked=()=>document.pointerLockElement===cv;
 const turn=(dx,dy,k)=>{const s=S.opts.sens*k;P.yaw-=dx*s;P.pitch=Math.max(-1.5,Math.min(1.5,P.pitch-dy*s))};
 const ADJK={KeyR:'adj:up',KeyF:'adj:down',ArrowLeft:'adj:left',ArrowRight:'adj:right',ArrowUp:'adj:away',ArrowDown:'adj:near',KeyQ:'adj:turnl',KeyE:'adj:turnr',KeyT:'adj:tipa',KeyG:'adj:tipn',KeyZ:'adj:rolll',KeyC:'adj:rollr',KeyX:'step',KeyN:'unadjust',KeyJ:'joint',Enter:'primary'};let rep=null,adjStep=1,noTake=0;
 addEventListener('keydown',e=>{if(!started)return;if(e.code==='Escape'||e.code==='Tab'&&U.sheetOpen()){if(U.sheetOpen()){U.closeSheet();e.preventDefault()}return}if(U.sheetOpen())return;if(['Space','Tab','ArrowUp','ArrowDown'].includes(e.code))e.preventDefault();if(e.repeat)return;if((e.ctrlKey||e.metaKey)&&e.code==='KeyZ'){e.preventDefault();return act('undo',true)}
+  if(B.drive.seat){if(e.code==='KeyC')return act('controls',true);if(ctlOpen&&/^Digit[1-9]$/.test(e.code))return act('ctl:'+(+e.code[5]-1),true)}
   if(B.held.adj){const a=ADJK[e.code];if(a){e.preventDefault();return act(a,true)}}keys[e.code]=1;
-  const m={KeyE:'interact',KeyR:e.shiftKey?'rotfine':'rotate',KeyT:'tip',KeyG:'drop',KeyQ:'throw',KeyX:'stash',KeyC:'cut',KeyF:'pin',KeyV:'whole',KeyP:'paint',KeyB:'bag',Tab:'bag',KeyM:'map',KeyO:'menu',KeyN:'adjust',KeyJ:'joint',KeyZ:'undo'}[e.code];if(m)act(m,true);else if(/^Digit[1-7]$/.test(e.code))act('slot',+e.code[5]-1)});
+  const m={KeyE:'interact',KeyR:e.shiftKey?'rotfine':'rotate',KeyT:'tip',KeyG:'drop',KeyQ:'throw',KeyX:'stash',KeyC:'cut',KeyF:'pin',KeyV:'whole',KeyP:'paint',KeyB:'bag',Tab:'bag',KeyM:'map',KeyO:'menu',KeyN:'adjust',KeyJ:'joint',KeyL:'free',KeyZ:'undo'}[e.code];if(m)act(m,true);else if(/^Digit[1-7]$/.test(e.code))act('slot',+e.code[5]-1)});
 addEventListener('keyup',e=>{keys[e.code]=0;if(ADJK[e.code]===rep?.id)rep=null});addEventListener('blur',()=>{for(const k in keys)keys[k]=0;hold.primary=0});
 cv.addEventListener('pointerdown',e=>{if(!started)return;if(e.pointerType==='mouse'){if(!locked()&&!look){try{const r=cv.requestPointerLock?.();r?.catch?.(()=>{noLock=true})}catch(_){noLock=true}if(noLock){look={id:e.pointerId,x:e.clientX,y:e.clientY,moved:0}}else return}if(locked()){if(e.button===0)act('primary',true);if(e.button===2)act(B.held.adj?'unadjust':'drop',true)}return}
-  if(e.clientX<innerWidth*.45&&!stick){const el=U.$('<div id="stick"><i></i></div>');el.style.left=e.clientX+'px';el.style.top=e.clientY+'px';stick={id:e.pointerId,x:e.clientX,y:e.clientY,el}}else if(!look)look={id:e.pointerId,x:e.clientX,y:e.clientY,moved:0};cv.setPointerCapture(e.pointerId)});
+  if(e.clientX<innerWidth*.45&&!stick&&!B.drive.seat){const el=U.$('<div id="stick"><i></i></div>');el.style.left=e.clientX+'px';el.style.top=e.clientY+'px';stick={id:e.pointerId,x:e.clientX,y:e.clientY,el}}else if(!look)look={id:e.pointerId,x:e.clientX,y:e.clientY,moved:0};cv.setPointerCapture(e.pointerId)});
 let noLock=false;document.addEventListener('pointerlockerror',()=>{noLock=true});
 addEventListener('pointermove',e=>{if(e.pointerType==='mouse'&&locked()){if(!U.sheetOpen())turn(e.movementX,e.movementY,.0021);return}
   if(stick?.id===e.pointerId){let dx=e.clientX-stick.x,dy=e.clientY-stick.y;const l=Math.hypot(dx,dy),m=54;if(l>m){dx*=m/l;dy*=m/l}stick.el.firstChild.style.transform=`translate(${dx}px,${dy}px)`;inp.sx=dx/m;inp.sz=-dy/m;inp.srun=l>m*1.25}
@@ -66,6 +67,8 @@ cv.addEventListener('wheel',e=>{e.preventDefault();if(B.held.adj)act(e.deltaY<0?
 U.hooks(()=>{document.exitPointerLock?.();for(const k in keys)keys[k]=0},()=>{if(started&&!U.isTouch&&!noLock)try{cv.requestPointerLock()?.catch?.(()=>{})}catch(e){}});
 
 // ---------- what you are looking at
+let ctl=[],ctlOpen=false,ctlT=0;
+function setFree(p,v){p.free=v;const w=B.partPose(p).p;p.asm.body.wakeUp();burst(w.x,w.y,w.z,10,v?'#e8eceb':'#7be086',.9,.05);sfx('click')}
 let focus=null,chopCd=0,rummage=null;const dir=new V(),right=new V(),tmp=new V();
 const inCone=(p,r,c)=>{tmp.copy(p).sub(camera.position);const d=tmp.length();return d<r&&(d<.5||tmp.dot(dir)/d>c)};
 function findFocus(){
@@ -82,13 +85,13 @@ const cutOk=p=>!!PARTS[p.id].cut&&!p.asm.contents;
 const root=p=>B.rootOf(p.asm);let join=null,joinT=0;
 function joinText(){const j=join;if(!j)return['',''];const n=j.on?nameOf(j.on,j.dim):'';return j.drives?['Motor drives: '+nameOf(j.drives),'spins when the engine runs']:j.mode==='motor'?['On the motor shaft','spins when the engine runs']:j.mode==='spin'?['Turns freely on: '+n,'']:j.mode==='solid'?[(j.spins?'Spins with: ':'Fixed to: ')+n,'']:j.mode==='pin'&&j.air?['Pinned in mid-air','touching nothing']:['','']}
 function options(){ // [id,label,key,main]
-  if(U.sheetOpen()||B.held.adj)return[];if(B.drive.seat){const l=[['interact','Get out','E',1]],a=B.drive.seat.asm;if(a.parts.some(p=>PARTS[p.id].rocket))l.push(['boost','Boost','Shift']);if(a.parts.some(p=>PARTS[p.id].prop))l.push(['lift','Lift','Space']);return l}
+  if(U.sheetOpen()||B.held.adj)return[];if(B.drive.seat){const l=[['interact','Get out','E'],['controls',ctlOpen?'Hide controls':'Controls','C']];if(ctl.some(c=>c.kind==='rocket'&&!c.p.free))l.push(['boost','Boost','Shift']);if(ctl.some(c=>c.kind==='prop'&&!c.p.free))l.push(['lift','Lift','Space']);return l}
   if(B.held.bp){const s=B.held.snap,w=PARTS[B.held.bp.parts[0].id].wheel&&B.held.bp.parts.length===1,part=B.held.hit?.part;return[['primary',s?(w&&!part?'Put down':'Fix here'):'Let go','Click',1],['adjust','Adjust','N'],...(join?.can?[['joint',/spin|motor/.test(join.mode)?'Make solid':'Make it turn','J']]:[]),['rotate','Turn','R'],['tip','Tip over','T'],['drop','Drop loose','G'],['stash','To bag','X'],['throw','Throw','Q'],...(PARTS[B.held.bp.parts[0].id].cut&&B.held.bp.parts.length===1?[['cut','Cut','C']]:[])]}
   const j=['jump','Jump','Space'],f=focus;if(!f)return U.isTouch?[j]:[];
   if(f.t==='npc')return[['interact','Say hi','E',1],j];if(f.t==='pc')return[['interact','Sit down','E',1]];if(f.t==='int')return[['interact',f.i.label(),'E',1],j];
   if(f.t==='pile')return f.p.ready>now?[j]:[['interact','Rummage','E',1],j];if(f.t==='tree')return[['primary','Chop','Click',1],j];
   if(f.t==='part'){const p=f.p,d=PARTS[p.id],a=root(p);if(p.asm.contents)return[['interact','Open','E',1],j];const l=[];if(d.seat)l.push(['interact','Sit','E',1],['primary','Take','Click']);else{l.push(['primary','Take','Click',1]);if(d.toggle||d.rocket||d.prop)l.push(['interact',d.engine?(p.on?'Stop engine':'Start engine'):p.on?'Switch off':'Switch on','E'])}
-    l.push(['adjust','Adjust','N']);if(B.count(a)>1)l.push(['whole','Carry whole','V']);l.push(['pin',a.pinned?'Unpin':'Pin down','F']);if(cutOk(p))l.push(['cut',PARTS[p.id].cut===3?'Saw planks':'Cut in half','C']);l.push(['paint','Paint','P'],j);return l}
+    l.push(['adjust','Adjust','N']);{const o=B.driven(p);if(o)l.push(['free',o.free?'Connect drive':'Spin freely','L'])}if(B.count(a)>1)l.push(['whole','Carry whole','V']);l.push(['pin',a.pinned?'Unpin':'Pin down','F']);if(cutOk(p))l.push(['cut',PARTS[p.id].cut===3?'Saw planks':'Cut in half','C']);l.push(['paint','Paint','P'],j);return l}
   return[j]}
 function title(){const f=focus;if(U.sheetOpen())return['',''];if(B.held.bp)return joinText();if(!f||f.t==='drive')return['',''];
   if(f.t==='npc')return[f.n.name,'neighbour'];if(f.t==='pc')return['Your computer','work, parts, mail'];if(f.t==='int')return[f.i.label(),''];if(f.t==='pile')return['Scrap heap',f.p.ready>now?'picked clean for now':'who knows what is in there'];
@@ -99,6 +102,9 @@ const UNDO=new Set(['primary','drop','throw','stash','cut','slot','whole','pin',
 function act(id,down){
   if(id==='undo'){if(down===false||U.sheetOpen())return;if(B.drive.seat)return U.toast('Get out first');rep=null;const r=undo();if(!r)return U.toast('Nothing to undo');if(r.adj&&r.adj.p.distanceTo(P.pos)<7){B.held.adj={...r.adj,from:false};B.held.snap=true}sfx('pick');U.toast('Undone');noTake=now+.4;return}
   if(id.startsWith('adj:')){if(down===false){if(rep?.id===id)rep=null}else if(B.held.adj){B.nudge(id.slice(4),adjStep,right);sfx('click');rep={id,t:.38}}return}
+  if(id==='controls'){if(down===false||!B.drive.seat)return;ctlOpen=!ctlOpen;ctlT=0;sfx('click');return}
+  if(id==='ctl:all'){const w=ctl.filter(c=>c.kind==='wheel'),v=w.some(c=>!c.p.free);for(const c of w)setFree(c.p,v);ctlT=0;return}
+  if(id.startsWith('ctl:')){const c=ctl[+id.slice(4)];if(!c||down===false||!B.asms.has(c.p.asm))return;if(c.kind==='engine'){c.p.on=!c.p.on;c.p.asm.body.wakeUp();sfx('click')}else setFree(c.p,!c.p.free);ctlT=0;return}
   if(id==='step'){adjStep=(adjStep+1)%3;sfx('click');return}
   if(id==='unadjust'){if(!B.held.adj)return;rep=null;if(B.held.adj.from){undo();U.toast('Put back')}else B.stopAdjust();noTake=now+.4;return}
   if(down!==false&&UNDO.has(id)&&!U.sheetOpen()&&!B.drive.seat){const p=focus?.t==='part'?focus.p:null;if(!p?.asm.contents&&(B.held.bp||p||id==='slot')){const f=()=>doAct(id,down);if(p)f.asm=root(p);record(B.held.bp?B.held.p:p?p.asm.pos:P.pos,f);return}}
@@ -125,8 +131,9 @@ function doAct(id,down){
   if(p.asm.contents){if(id==='interact'||id==='primary')openBox(p.asm);return}
   if(id==='adjust'){B.adjustPart(p);sfx('pick');return}
   if(id==='primary'){if(now<noTake)return;B.holdPart(B.take(p));sfx('pick');hold.primary=0}
-  if(id==='interact'){if(d.seat){B.drive.seat=p;P.yaw=0;P.pitch=0;const a=p.asm;if(a.pinned&&a.wheels.some(w=>w.parts.some(x=>PARTS[x.id].wheel))){a.parts.forEach(x=>x.pinned=false);a.fix()}P.col.setEnabled(false);sfx('door');S.seen.drive=1}
+  if(id==='interact'){if(d.seat){B.drive.seat=p;P.yaw=0;P.pitch=0;const a=p.asm;if(a.pinned&&a.wheels.some(w=>w.parts.some(x=>PARTS[x.id].wheel))){a.parts.forEach(x=>x.pinned=false);a.fix()}P.col.setEnabled(false);sfx('door');S.seen.drive=1;ctlT=0;if(stick){stick.el.remove();stick=null}inp.sx=inp.sz=0}
     else if(d.toggle||d.rocket||d.prop){p.on=!p.on;if(p.light)p.light.intensity=p.on?6:0;p.asm.body.wakeUp();sfx('click')}}
+  if(id==='free'){const o=B.driven(p);if(o){setFree(o,!o.free);U.toast(o.free?'Disconnected. It spins freely.':'Connected to the seat again.')}}
   if(id==='whole'){B.hold(B.takeAll(p.asm));sfx('pick')}
   if(id==='pin'){U.toast(B.togglePin(p)?'Pinned down':'Unpinned');sfx('fix')}
   if(id==='paint'){if(S.upgrades.paint)U.showPaint(c=>{if(B.asms.has(p.asm)){const f=()=>B.recolor(p,c);f.asm=root(p);record(p.asm.pos,f);sfx('click')}});else U.toast('Buy the paint set on PartsBay first (Extras)')}
@@ -164,7 +171,7 @@ function frame(ts){
   requestAnimationFrame(frame);const raw=Math.min(.1,(ts-last)/1000||.016);last=ts;let dt=raw;now+=dt;uniforms.uTime.value=now;
   const paused=U.sheetOpen();
   if(started){
-    const kx=(keys.KeyD||keys.ArrowRight?1:0)-(keys.KeyA||keys.ArrowLeft?1:0),kz=(keys.KeyW||keys.ArrowUp?1:0)-(keys.KeyS||keys.ArrowDown?1:0);let x=kx+(inp.sx||0),z=kz+(inp.sz||0);const l=Math.hypot(x,z);if(l>1){x/=l;z/=l}if(paused)x=z=0;inp.mx=x;inp.mz=z;inp.run=!!(keys.ShiftLeft||inp.srun);inp.jumpHeld=!!(keys.Space||inp.jumpBtn);inp.jump=!paused&&!!(keys.Space||inp.jumpTap);inp.jumpTap=false;
+    const kx=(keys.KeyD||keys.ArrowRight?1:0)-(keys.KeyA||keys.ArrowLeft?1:0),kz=(keys.KeyW||keys.ArrowUp?1:0)-(keys.KeyS||keys.ArrowDown?1:0);let x=kx+(inp.sx||0)+(B.drive.seat&&inp.px||0),z=kz+(inp.sz||0)+(B.drive.seat&&inp.pz||0);const l=Math.hypot(x,z);if(B.drive.seat){x=Math.max(-1,Math.min(1,x));z=Math.max(-1,Math.min(1,z))}else if(l>1){x/=l;z/=l}if(paused)x=z=0;inp.mx=x;inp.mz=z;inp.run=!!(keys.ShiftLeft||inp.srun);inp.jumpHeld=!!(keys.Space||inp.jumpBtn);inp.jump=!paused&&!!(keys.Space||inp.jumpTap);inp.jumpTap=false;
     const D=B.drive;if(D.seat&&!B.asms.has(D.seat.asm))D.seat=null;D.f=D.seat?z:0;D.s=D.seat?x:0;D.boost=!!(keys.ShiftLeft||inp.boost);D.up=!!(keys.Space||inp.lift);
     for(let left=dt;left>1e-4;){const s=Math.min(left,1/50);step(s);left-=s}
     if(D.seat){const w=B.partPose(D.seat);P.pos.copy(w.p);const v=D.seat.asm.body.linvel(),sp=Math.hypot(v.x,v.z);engine(D.seat.asm.parts.some(p=>PARTS[p.id].engine),Math.min(1.4,sp/9+Math.abs(D.f)*.3));if(new V(0,1,0).applyQuaternion(w.q).y<-.2&&sp<1&&(tick%60===0))U.toast('Upside down. Get out and flip it.')}
@@ -178,6 +185,7 @@ function frame(ts){
     if(!S.seen.scrap&&inScrap(P.pos.x,P.pos.z))S.seen.scrap=1;
     if(rummage){rummage.t-=dt;if(Math.random()<dt*9){burst(rummage.p.pos.x,1,rummage.p.pos.z,3,['#8a6a4e','#777'],1.2,.07);sfx('step',1)}if(rummage.t<=0){const id=pick(HEAP);rummage.p.ready=now+18;rummage=null;bagAdd({id});sfx('pick');U.toast('Found: '+PARTS[id].name,'good')}}
     if(rep&&B.held.adj&&(rep.t-=dt)<0){B.nudge(rep.id.slice(4),adjStep,right);rep.t=/up|down|left$|right$|away|near/.test(rep.id)?.08:.2}
+    U.driving(!!D.seat,(x,z)=>{inp.px=x;inp.pz=z});if(D.seat){if((ctlT-=dt)<0){ctlT=.3;ctl=B.controls(D.seat)}U.controls(ctlOpen&&!paused?ctl:null,act)}else{ctl=[];U.controls(null)}
     B.setNow(now);U.undoable(canUndo()&&!B.drive.seat);U.adjust(!!B.held.adj&&!paused,act,adjStep,B.held.adj?.from?'Put back':'Back to hand',join?.can?(/spin|motor/.test(join.mode)?'Make solid':'Make it turn'):'');if(chopCd>0)chopCd-=dt;if(hold.primary&&focus?.t==='tree'&&!B.held.bp&&chopCd<=0&&!paused){chopCd=.55;doSwing();const t=focus.tree;setTimeout(()=>{if(t.state==='falling')return;sfx('chop');if(chopTree(t,camera.position)==='fell'){S.trees++;treeFelled(t)}else if(t.hp===4)warn(t)},150)}
     U.status(ok);if(++tick%6===0){U.goal(goalText());const c=hudEl.cash.querySelector('b'),v='$'+Math.floor(S.money).toLocaleString('en-US');if(c.textContent!==v)c.textContent=v}
   }else updatePeople(dt,P.pos);

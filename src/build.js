@@ -27,7 +27,7 @@ function attach(asm,p,lp,lq){ // give part record p a body
 function makeMesh(p){const m=partMesh(p.id,p.dim,p.color);if(PARTS[p.id].light){p.on??=true;const l=new THREE.PointLight('#ffe9c0',p.on?6:0,9,1.8);l.position.set(0,.03,.25);m.add(l);p.light=l}return m}
 function drop(p){for(const c of p.cols){colMap.delete(c.handle);world.removeCollider(c,true)}p.cols=[];bump(p.asm);p.asm.group.remove(p.mesh);p.asm.parts.splice(p.asm.parts.indexOf(p),1)}
 export const partPose=p=>({p:p.lp.clone().applyQuaternion(p.asm.quat).add(p.asm.pos),q:p.asm.quat.multiply(p.lq)});
-const newPart=r=>({id:r.id,dim:r.dim||null,color:r.color||null,on:r.on,links:new Set(),pinned:!!r.pinned});
+const newPart=r=>({id:r.id,dim:r.dim||null,color:r.color||null,on:r.on,links:new Set(),pinned:!!r.pinned,free:!!r.free});
 export function spawn(id,x,y,z,o={}){const a=new Asm(new V(x,y,z),o.q||new Q());attach(a,newPart({id,...o}),new V(),new Q());if(o.scrap)a.scrap=true;a.spawned=a.own=true;return a}
 // --- turning joints. An assembly is one solid body; asm.wheels are the bodies that turn on it (wheels, axles, anything on a motor), which can carry more of the same.
 const relT=(pa,qa,pb,qb)=>{const qi=qa.clone().invert();return{p:pb.clone().sub(pa).applyQuaternion(qi),q:qi.multiply(qb)}};
@@ -54,7 +54,7 @@ function splitUp(asm){ // after a removal: every disconnected island becomes its
 // --- blueprints: what you carry, copy and save
 // {parts:[{id,dim,p,q,l}], kids:[{h:host part,o:own part,a:anchor,x:axis,m:engine part,parts,kids}]}, all in the root's frame. Old saves have wheels:[{h,p,q}] instead of kids.
 const r4=v=>v.toArray().map(x=>+x.toFixed(4));
-export function capture(asm){const P0=asm.pos,Q0=asm.quat,qi=Q0.clone().invert();const go=a=>{const ix=new Map(a.parts.map((p,i)=>[p,i]));return{parts:a.parts.map(p=>{const w=partPose(p),l=a===asm?{p:p.lp,q:p.lq}:relT(P0,Q0,w.p,w.q);return{id:p.id,...(p.dim&&{dim:p.dim}),...(p.color&&{color:p.color}),...(p.on!==undefined&&{on:p.on}),p:r4(l.p),q:r4(l.q),l:[...p.links].filter(n=>ix.has(n)).map(n=>ix.get(n)),...(p.pinned&&{pinned:1})}}),wheels:[],
+export function capture(asm){const P0=asm.pos,Q0=asm.quat,qi=Q0.clone().invert();const go=a=>{const ix=new Map(a.parts.map((p,i)=>[p,i]));return{parts:a.parts.map(p=>{const w=partPose(p),l=a===asm?{p:p.lp,q:p.lq}:relT(P0,Q0,w.p,w.q);return{id:p.id,...(p.dim&&{dim:p.dim}),...(p.color&&{color:p.color}),...(p.on!==undefined&&{on:p.on}),p:r4(l.p),q:r4(l.q),l:[...p.links].filter(n=>ix.has(n)).map(n=>ix.get(n)),...(p.pinned&&{pinned:1}),...(p.free&&{free:1})}}),wheels:[],
   kids:joints(a).map(([w,h,A,X,m,own])=>({h:ix.get(h),o:w.parts.indexOf(own),a:r4(A.sub(P0).applyQuaternion(qi)),x:r4(X.applyQuaternion(qi)),...(ix.has(m)&&{m:ix.get(m)}),...go(w)}))}};return go(asm)}
 function norm(bp){bp.kids??=[];for(const w of bp.wheels||[]){const h=bp.parts[w.h];if(!h)continue;const hq=new Q(...h.q),p=new V(...w.p).applyQuaternion(hq).add(new V(...h.p)),q=hq.multiply(new Q(...w.q));bp.kids.push({h:w.h,o:0,a:p.toArray(),x:new V(0,1,0).applyQuaternion(q).toArray(),parts:[{id:w.id,dim:w.dim,color:w.color,on:w.on,p:p.toArray(),q:q.toArray(),l:[]}],kids:[]})}bp.wheels=[];return bp}
 export const flat=bp=>{norm(bp);return[...bp.parts,...bp.kids.flatMap(flat)]};
@@ -185,18 +185,28 @@ let clock=0;export const setNow=t=>clock=t;
 export function machines(dt,onRocket){
   const sr=drive.seat&&rootOf(drive.seat.asm);let q,f,u,ax;if(sr){q=partPose(drive.seat).q;f=new V(0,0,-1).applyQuaternion(q);u=U.set(0,1,0).applyQuaternion(q);ax=new V().crossVectors(u,f);sr.wasDriven=true;sr.driven=clock}
   let ground=0,eng=0;if(sr)eng=tree(sr).reduce((n,a)=>n+a.parts.filter(p=>PARTS[p.id].engine).length,0);
-  for(const a of asms){const seated=!!sr&&rootOf(a)===sr,m=a.host?.motor,mOn=m&&(m.on||seated&&drive.f);
-    for(const p of a.parts){const d=PARTS[p.id];if(!(d.lift||d.rocket||d.prop))continue;const on=d.lift||p.on||(seated&&(d.rocket?drive.boost:drive.up))||d.prop&&mOn;p.run=on;if(!on)continue;
+  for(const a of asms){const seated=!!sr&&rootOf(a)===sr,m=a.host?.motor,free=a.host?.own?.free,mOn=m&&!free&&(m.on||seated&&drive.f);
+    for(const p of a.parts){const d=PARTS[p.id];if(!(d.lift||d.rocket||d.prop))continue;const on=d.lift||p.on||(seated&&!p.free&&(d.rocket?drive.boost:drive.up))||d.prop&&mOn;p.run=on;if(!on)continue;
       const w=partPose(p);if(d.lift)D.set(0,d.lift,0);else D.set(0,d.rocket?1500:1050,0).applyQuaternion(w.q);if(d.rocket)onRocket(w.p,D);
       if(!a.body.isFixed())a.body.applyImpulseAtPoint(D.multiplyScalar(dt),w.p,true);
       if((d.lift||d.prop)&&!a.body.isFixed()){const v=a.body.linvel(),k=Math.min(a.body.mass()*.3,(d.lift?34:60)*dt);a.body.applyImpulse({x:-v.x*k,y:-v.y*k,z:-v.z*k},true);a.body.applyImpulse({x:-v.x*a.body.mass()*.35*dt,y:-v.y*a.body.mass()*.5*dt,z:-v.z*a.body.mass()*.35*dt},true)}}
     if(!a.host)continue;
     const X=T.copy(a.host.ax).applyQuaternion(a.host.part.asm.quat),j=a.host.joint,wp0=a.parts.find(p=>isW(p.id)&&Math.abs(axisOf(p.id,partPose(p).q).dot(X))>.9);
-    if(seated&&wp0&&(drive.f||!m?.on)){const s=X.dot(ax),sp=(eng?8+eng*3:2.6)*drive.f;j.configureMotorVelocity(s*sp/wheelR(wp0.id),Math.abs(s)>.3?(drive.f?(eng?60:18):10):0);if(a.pos.y<wheelR(wp0.id)+.35||Math.abs(sr.body.linvel().y)<.4)ground++;a.body.wakeUp()}
+    if(free){j.configureMotorVelocity(0,0);if(seated){if(wp0)ground++;a.body.wakeUp()}}
+    else if(seated&&wp0&&(drive.f||!m?.on)){const s=X.dot(ax),sp=(eng?8+eng*3:2.6)*drive.f;j.configureMotorVelocity(s*sp/wheelR(wp0.id),Math.abs(s)>.3?(drive.f?(eng?60:18):10):0);if(a.pos.y<wheelR(wp0.id)+.35||Math.abs(sr.body.linvel().y)<.4)ground++;a.body.wakeUp()}
     else if(mOn){j.configureMotorVelocity(10*(m.on?1:drive.f),40);a.body.wakeUp();const b=a.host.part.asm.body;if(!b.isFixed())b.wakeUp()}
     else j.configureMotorVelocity(0,m?2:wp0?(rootOf(a).wasDriven?4:.4):.15)}
   if(sr&&ground&&!sr.body.isFixed()&&(drive.s||drive.f)){const lv=sr.body.linvel(),fs=lv.x*f.x+lv.z*f.z,av=sr.body.angvel(),turn=-drive.s*Math.max(-1,Math.min(1,fs/3||0))*1.9;sr.body.setAngvel({x:av.x,y:av.y+(turn-av.y)*Math.min(1,dt*9),z:av.z},true);const sx=-f.z,sz=f.x,sl=lv.x*sx+lv.z*sz,g=Math.min(1,dt*6);sr.body.setLinvel({x:lv.x-sx*sl*g,y:lv.y,z:lv.z-sz*sl*g},true)}
 }
+// what the driver's seat controls: [{name,kind:'wheel'|'shaft'|'rocket'|'prop'|'engine',p}]. p.free means disconnected.
+export const driven=p=>{const a=p.asm;return a.host&&(a.host.motor||a.parts.some(x=>isW(x.id)))?a.host.own:null};
+export function controls(seat){const w=partPose(seat),qi=w.q.clone().invert(),at=p=>partPose(p).p.sub(w.p).applyQuaternion(qi),out=[];
+  for(const a of tree(rootOf(seat.asm))){const o=a.parts.length&&driven(a.parts[0]);if(o){const ws=a.parts.filter(x=>isW(x.id)),c=new V();for(const x of ws.length?ws:[o])c.add(at(x));c.divideScalar(ws.length||1);out.push({kind:ws.length?'wheel':'shaft',p:o,c,n:ws.length>1?'axle':ws.length?'wheel':'Motor shaft'})}
+    for(const p of a.parts){const d=PARTS[p.id];if(d.rocket||d.prop||d.engine)out.push({kind:d.rocket?'rocket':d.prop?'prop':'engine',p,c:at(p),n:d.rocket?'Rocket':d.prop?'Propeller':'Engine'})}}
+  const W=out.filter(o=>o.kind==='wheel'),mid=new V();for(const o of W)mid.addScaledVector(o.c,1/W.length);
+  for(const o of W){const z=o.c.z-mid.z,x=o.c.x-mid.x;o.name=[z<-.2?'Front':z>.2?'Rear':'',o.n==='axle'?'':x<-.2?'left':x>.2?'right':'',o.n].filter(Boolean).join(' ');o.name=o.name[0].toUpperCase()+o.name.slice(1)}
+  const n={};for(const o of out){o.name??=o.n;n[o.name]=(n[o.name]||0)+1}const k={};for(const o of out)if(n[o.name]>1){const b=o.name;k[b]=(k[b]||0)+1;o.name=b+' '+k[b]}
+  const ord=['wheel','shaft','engine','rocket','prop'];return out.sort((a,b)=>ord.indexOf(a.kind)-ord.indexOf(b.kind)||a.name.localeCompare(b.name))}
 export function syncAll(dt){for(const a of asms){a.sync();const y=a.group.position.y;if(y<-20||y>400){removeAsm(a);continue}for(const p of a.parts)if(p.mesh.userData.spin&&p.run)p.mesh.userData.spin.rotation.y+=dt*32}}
 export function saveBuilds(skip){const out=[];for(const a of asms){if(a.host||skip(a))continue;out.push({bp:capture(a),p:a.pos.toArray().map(v=>+v.toFixed(3)),q:a.quat.toArray().map(v=>+v.toFixed(4))})}return out}
 export function loadBuilds(l){for(const s of l)try{build(s.bp,new V(...s.p),new Q(...s.q))}catch(e){console.warn('skipped a saved build',e)}}

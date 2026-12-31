@@ -33,11 +33,24 @@ export function adjust(on,act,step,back,joint){
     el.stepB=$('<button></button>',f);tap(el.stepB,'step');el.jointB=$('<button></button>',f);tap(el.jointB,'joint');tap($(`<button>${back}${key('N')}</button>`,f),'unadjust');tap($(`<button class="main">Fix here${key(isTouch?'':'Click')}</button>`,f),'primary',1)}
   if(el.jointB.dataset.t!==joint){el.jointB.dataset.t=joint;el.jointB.innerHTML=joint+(isTouch||!joint?'':'<kbd>J</kbd>');el.jointB.classList.toggle('off',!joint)}
   const t=['Small steps','Medium steps','Big steps'][step];if(el.stepB.dataset.t!==t){el.stepB.dataset.t=t;el.stepB.innerHTML=t+(isTouch?'':'<kbd>X</kbd>')}}
+// driver's seat: arrow buttons on touch, and the list of what the seat controls
+let steer=null;const arrow=d=>`<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5l8 12H4z" transform="rotate(${d} 12 12)"/></svg>`;
+export function driving(on,set){if(document.body.classList.contains('driving')===on)return;document.body.classList.toggle('driving',on);lastK='';if(!isTouch)return;if(steer){steer.forEach(e=>e.remove());steer=null;set(0,0)}if(!on)return;
+  const v={x:0,z:0},mk=(id,a,ax)=>{const e=$(`<div id="${id}" role="group"><button aria-label="${a[0][0]}">${arrow(a[0][1])}</button><button aria-label="${a[1][0]}">${arrow(a[1][1])}</button></div>`);let pid=null;
+    const at=q=>{const r=e.getBoundingClientRect(),first=ax==='x'?q.clientX<r.left+r.width/2:q.clientY<r.top+r.height/2;v[ax]=(first?1:-1)*(ax==='x'?-1:1);e.children[0].classList.toggle('on',first);e.children[1].classList.toggle('on',!first);set(v.x,v.z)},off=q=>{if(q.pointerId!==pid)return;pid=null;v[ax]=0;for(const c of e.children)c.classList.remove('on');set(v.x,v.z)};
+    e.addEventListener('pointerdown',q=>{q.preventDefault();if(pid!==null)return;pid=q.pointerId;e.setPointerCapture?.(pid);at(q)});e.addEventListener('pointermove',q=>{if(q.pointerId===pid)at(q)});e.addEventListener('pointerup',off);e.addEventListener('pointercancel',off);e.addEventListener('lostpointercapture',off);return e};
+  steer=[mk('steer',[['Steer left',-90],['Steer right',90]],'x'),mk('pedals',[['Forward',0],['Reverse',180]],'z')]}
+let ctlKey='';
+export function controls(list,act){if(!list){if(el.ctl){el.ctl.remove();el.ctl=null;ctlKey=''}return}
+  const st=c=>c.kind==='engine'?(c.p.on?['Always running',1]:['Runs with the arrows',0]):c.p.free?[c.kind==='wheel'||c.kind==='shaft'?'Free':'Disconnected',0]:[c.kind==='wheel'?'Driven':'Connected',1],k=list.map(c=>c.name+st(c)[0]).join();if(el.ctl&&k===ctlKey)return;ctlKey=k;
+  el.ctl??=$('<div id="ctl"></div>');el.ctl.innerHTML='';const row=(h,on,id)=>{const b=$(`<button class="${on?'on':''}" aria-pressed="${!!on}">${h}</button>`,el.ctl);b.onclick=()=>act(id,true)};
+  list.forEach((c,i)=>{const[t,on]=st(c);row(`<b>${isTouch||i>8?'':`<kbd>${i+1}</kbd>`}${c.name}</b><span>${t}</span>`,on,'ctl:'+i)});
+  const w=list.filter(c=>c.kind==='wheel');if(w.length>1)row(`<b>${w.some(c=>!c.p.free)?'Free all wheels':'Drive all wheels'}</b>`,0,'ctl:all');if(!list.length)$('<p>Nothing to control yet. Add wheels, a rocket or a propeller.</p>',el.ctl)}
 let lastK='';
 export function prompts(title,sub,list,act){ // list: [id,label,key,main]
   const k=title+'|'+sub+'|'+list.map(a=>a[0]+a[1]).join();if(k===lastK)return;lastK=k;
   el.hint.innerHTML='';if(title){el.hint.append(title);if(sub)$(`<small></small>`,el.hint).textContent=sub}el.dot.classList.toggle('on',!!title);
-  if(el.pad){el.pad.innerHTML='';const hasMain=list.some(a=>a[3]),wide=innerWidth>innerHeight;let c=0;const cells=(hasMain?[[2,0],[2,1],...(wide?[[3,0],[3,1]]:[]),[0,2],[1,2],[2,2],[3,2],[0,3],[1,3]]:[[0,0],[1,0],[2,0]]);for(const[id,l,,main]of[...list].sort((a,b)=>(b[3]|0)-(a[3]|0))){const b=$(`<button class="${main?'main':''}"></button>`,el.pad);b.textContent=l;const[cx,cy]=main?[0,0]:cells[c++]||[3,3];b.style.setProperty('--x',cx);b.style.setProperty('--y',cy);const st=e=>{e.preventDefault();b.setPointerCapture?.(e.pointerId);act(id,true)},en=e=>{e.preventDefault();act(id,false)};b.addEventListener('pointerdown',st);b.addEventListener('pointerup',en);b.addEventListener('pointercancel',en)}}
+  if(el.pad){el.pad.innerHTML='';const hasMain=list.some(a=>a[3]),wide=innerWidth>innerHeight;let c=0;const cells=(hasMain?[[2,0],[2,1],...(wide?[[3,0],[3,1]]:[]),[0,2],[1,2],[2,2],[3,2],[0,3],[1,3]]:[[0,0],[1,0],[2,0],[3,0]]);for(const[id,l,,main]of[...list].sort((a,b)=>(b[3]|0)-(a[3]|0))){const b=$(`<button class="${main?'main':''}"></button>`,el.pad);b.textContent=l;const[cx,cy]=main?[0,0]:cells[c++]||[3,3];b.style.setProperty('--x',cx);b.style.setProperty('--y',cy);const st=e=>{e.preventDefault();b.setPointerCapture?.(e.pointerId);act(id,true)},en=e=>{e.preventDefault();act(id,false)};b.addEventListener('pointerdown',st);b.addEventListener('pointerup',en);b.addEventListener('pointercancel',en)}}
   else el.keys.innerHTML=list.filter(a=>a[2]).map(a=>`<span><kbd>${a[2]}</kbd>${a[1]}</span>`).join('')}
 export const goal=t=>{if(el.goal.textContent!==t){el.goal.textContent=t;el.goal.classList.toggle('hide',!t)}};
 const bubs=new Map();
