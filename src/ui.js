@@ -14,14 +14,24 @@ export function initHud(act){
   if(isTouch)document.body.classList.add('touch');
   el.dot=$('<div id="dot"></div>');el.cash=$('<div id="cash"><b></b><span><i></i><q style="quotes:none"></q></span></div>');el.goal=$('<div id="goal"></div>');
   el.mini=$('<button id="mini" aria-label="Open map"><canvas width="264" height="264"></canvas></button>');el.mini.onclick=()=>act('map');
-  el.tools=$('<div id="tools"></div>');el.bag=$('<button class="chip">Bag</button>',el.tools);el.menu=$('<button class="chip">Menu</button>',el.tools);el.bag.onclick=()=>act('bag');el.menu.onclick=()=>act('menu');
+  el.tools=$('<div id="tools"></div>');el.bag=$('<button class="chip">Bag</button>',el.tools);el.undo=$('<button class="chip" disabled>Undo</button>',el.tools);el.undo.onclick=()=>act('undo');el.menu=$('<button class="chip">Menu</button>',el.tools);el.bag.onclick=()=>act('bag');el.menu.onclick=()=>act('menu');
   el.hint=$('<div id="hint"></div>');el.keys=$('<div id="keys"></div>');el.bar=$('<div id="bar"></div>');el.toasts=$('<div id="toasts" aria-live="polite"></div>');
   if(isTouch){$('<div id="stickhome"></div>');el.pad=$('<div id="pad"></div>')}
-  on('money',cash);on('bag',()=>bar(act));on('toast',toast);on('mail',()=>{sfx('mail');toast('New mail on your computer')});cash();bar(act);return el}
+  on('layout',()=>{lastK='';bar(act)});on('money',cash);on('bag',()=>bar(act));on('toast',toast);on('mail',()=>{sfx('mail');toast('New mail on your computer')});cash();bar(act);return el}
 function cash(){el.cash.querySelector('b').textContent='$'+Math.floor(S.money).toLocaleString('en-US')}
 export function status(ok,next){const t=ok?`Available · $${salary()*2}/min`:`Away · $${salary()}/min`;const q=el.cash.querySelector('q');if(q.textContent!==t){q.textContent=t;el.cash.querySelector('i').className=ok?'ok':''}}
 function bar(act){const n=isTouch?(innerWidth>innerHeight?(innerWidth>820?5:3):6):7;el.bar.innerHTML='';for(let i=0;i<Math.min(n,S.bag.length);i++){const b=S.bag[i];const s=$(`<button class="slot ${b?'':'empty'}" ${b?`aria-label="${nameOf(b.id,b.dim)}"`:'tabindex="-1"'}>${b?`<img alt="" src="${icon(b.id,b.dim,b.color)}"><b>${b.n}</b>`:''}<u>${i+1}</u></button>`,el.bar);s.onclick=()=>b&&act('slot',i)}}
 export function toast(t,c=''){const l=el.toasts;while(l.children.length>2)l.firstChild.remove();const e=$(`<div class="toast ${c}"></div>`,l);e.textContent=t;setTimeout(()=>e.remove(),3200)}
+export const undoable=v=>{if(el.undo.disabled===v)el.undo.disabled=!v};
+// fine adjustment panel
+const ADJ=[['up','Up','R'],['away','Away','↑'],['down','Down','F'],['turnl','Turn left','Q'],['tipa','Tip away','T'],['turnr','Turn right','E'],['left','Left','←'],['near','Closer','↓'],['right','Right','→'],['rolll','Roll left','Z'],['tipn','Tip closer','G'],['rollr','Roll right','C']];
+export function adjust(on,act,step,back){
+  if(!on){if(el.adj){el.adj.remove();el.adj=null;document.body.classList.remove('adjusting')}return}
+  if(!el.adj){document.body.classList.add('adjusting');el.adj=$('<div id="adj"><div class="g"></div><div class="f"></div></div>');const g=el.adj.firstChild,f=el.adj.lastChild,key=k=>isTouch?'':`<kbd>${k}</kbd>`;
+    const tap=(b,id,rep)=>{const st=e=>{e.preventDefault();b.setPointerCapture?.(e.pointerId);act(id,true)},en=e=>{e.preventDefault();if(rep)act(id,false)};b.addEventListener('pointerdown',st);b.addEventListener('pointerup',en);b.addEventListener('pointercancel',en)};
+    ADJ.forEach(([id,l,k],i)=>tap($(`<button class="${i%6>2?'r':''}">${l}${key(k)}</button>`,g),'adj:'+id,1));
+    el.stepB=$('<button></button>',f);tap(el.stepB,'step');tap($(`<button>${back}${key('N')}</button>`,f),'unadjust');tap($(`<button class="main">Fix here${key(isTouch?'':'Click')}</button>`,f),'primary',1)}
+  const t=['Small steps','Medium steps','Big steps'][step];if(el.stepB.dataset.t!==t){el.stepB.dataset.t=t;el.stepB.innerHTML=t+(isTouch?'':'<kbd>X</kbd>')}}
 let lastK='';
 export function prompts(title,sub,list,act){ // list: [id,label,key,main]
   const k=title+'|'+sub+'|'+list.map(a=>a[0]+a[1]).join();if(k===lastK)return;lastK=k;

@@ -32,6 +32,8 @@ On an iPhone, open the site in Safari, then Share, Add to Home Screen. It runs f
 | Turn, tip over | R or wheel, T | Turn, Tip over |
 | Drop, throw, to bag | G, Q, X | Buttons |
 | Cut, pin, carry whole, paint | C, F, V, P | Buttons |
+| Undo (up to 40 steps) | Z or Ctrl+Z | Undo |
+| Fine adjust: freeze a piece, then nudge, turn, tip or roll it | N | Adjust |
 | Bag, map, menu | B, M, O | Top right |
 
 ## Where things are

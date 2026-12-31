@@ -4,12 +4,13 @@ import {RAPIER,world,GRP} from './physics.js';
 import {PARTS,partMesh,colsOf,pointsOf,GHOST,keyOf} from './parts.js';
 const V=THREE.Vector3,Q=THREE.Quaternion,ONE=new V(1,1,1);
 export const asms=new Set(),colMap=new Map();let scene;
+let revs=1,uids=1;export const revision=()=>revs;const bump=a=>{a.rev=++revs};
 export const initBuild=s=>{scene=s};
 const v3=o=>new V(o.x,o.y,o.z),q4=o=>new Q(o.x,o.y,o.z,o.w);
 const AX=new Q().setFromAxisAngle(new V(0,0,1),Math.PI/2);
 const shapeQ=c=>c.s==='c'&&c.ax==='x'?AX:new Q();
 export class Asm{
-  constructor(p,q){this.body=world.createRigidBody(RAPIER.RigidBodyDesc.dynamic().setTranslation(p.x,p.y,p.z).setRotation(q).setLinearDamping(.06).setAngularDamping(.35));this.group=new THREE.Group();scene.add(this.group);this.parts=[];this.wheels=[];this.host=null;asms.add(this);this.sync(true)}
+  constructor(p,q){this.body=world.createRigidBody(RAPIER.RigidBodyDesc.dynamic().setTranslation(p.x,p.y,p.z).setRotation(q).setLinearDamping(.06).setAngularDamping(.35));this.group=new THREE.Group();scene.add(this.group);this.parts=[];this.wheels=[];this.host=null;this.uid=uids++;this.rev=++revs;asms.add(this);this.sync(true)}
   sync(force){if(!force&&(this.body.isSleeping()||this.body.isFixed())&&!this.dirty)return;this.dirty=false;const t=this.body.translation(),r=this.body.rotation();this.group.position.set(t.x,t.y,t.z);this.group.quaternion.set(r.x,r.y,r.z,r.w)}
   get pos(){return v3(this.body.translation())}get quat(){return q4(this.body.rotation())}
   get pinned(){return this.parts.some(p=>p.pinned)}
@@ -21,20 +22,20 @@ function attach(asm,p,lp,lq){ // give part record p a body
     const d=(c.s==='b'?RAPIER.ColliderDesc.cuboid(...c.h):RAPIER.ColliderDesc.cylinder(c.h/2,c.r)),cp=new V(...c.p).applyQuaternion(lq).add(lp),cq=lq.clone().multiply(shapeQ(c));
     d.setTranslation(cp.x,cp.y,cp.z).setRotation(cq).setDensity(def.dens).setFriction(def.wheel?1.7:.75).setRestitution(def.bounce?.9:.08).setCollisionGroups(GRP.PART);
     const col=world.createCollider(d,asm.body);colMap.set(col.handle,p);return col});
-  p.mesh??=makeMesh(p);p.mesh.position.copy(lp);p.mesh.quaternion.copy(lq);asm.group.add(p.mesh);asm.parts.push(p);asm.dirty=true;return p}
+  p.mesh??=makeMesh(p);p.mesh.position.copy(lp);p.mesh.quaternion.copy(lq);asm.group.add(p.mesh);asm.parts.push(p);asm.dirty=true;bump(asm);return p}
 function makeMesh(p){const m=partMesh(p.id,p.dim,p.color);if(PARTS[p.id].light){p.on??=true;const l=new THREE.PointLight('#ffe9c0',p.on?6:0,9,1.8);l.position.set(0,.03,.25);m.add(l);p.light=l}return m}
-function drop(p){for(const c of p.cols){colMap.delete(c.handle);world.removeCollider(c,true)}p.cols=[];p.asm.group.remove(p.mesh);p.asm.parts.splice(p.asm.parts.indexOf(p),1)}
+function drop(p){for(const c of p.cols){colMap.delete(c.handle);world.removeCollider(c,true)}p.cols=[];bump(p.asm);p.asm.group.remove(p.mesh);p.asm.parts.splice(p.asm.parts.indexOf(p),1)}
 export const partPose=p=>({p:p.lp.clone().applyQuaternion(p.asm.quat).add(p.asm.pos),q:p.asm.quat.multiply(p.lq)});
 const newPart=r=>({id:r.id,dim:r.dim||null,color:r.color||null,on:r.on,links:new Set(),pinned:!!r.pinned});
-export function spawn(id,x,y,z,o={}){const a=new Asm(new V(x,y,z),o.q||new Q());attach(a,newPart({id,...o}),new V(),new Q());if(o.scrap)a.scrap=true;return a}
+export function spawn(id,x,y,z,o={}){const a=new Asm(new V(x,y,z),o.q||new Q());attach(a,newPart({id,...o}),new V(),new Q());if(o.scrap)a.scrap=true;a.spawned=a.own=true;return a}
 // --- wheels
 const relT=(pa,qa,pb,qb)=>{const qi=qa.clone().invert();return{p:pb.clone().sub(pa).applyQuaternion(qi),q:qi.multiply(qb)}};
 function hang(w,hostPart,rp,rq){ // wheel body shares its host's orientation so both ends agree on the hinge axis
   const host=hostPart.asm,lp=rp.clone().applyQuaternion(hostPart.lq).add(hostPart.lp),lq=hostPart.lq.clone().multiply(rq),hq=host.quat,wp=lp.clone().applyQuaternion(hq).add(host.pos),part=w.parts[0];
   if(w.host)unhost(w);drop(part);w.body.setTranslation(wp,true);w.body.setRotation(hq,true);w.body.setLinvel(host.body.linvel(),true);w.body.setAngvel({x:0,y:0,z:0},true);attach(w,part,new V(),lq);
   const ax=new V(0,1,0).applyQuaternion(lq),j=world.createImpulseJoint(RAPIER.JointData.revolute(lp,{x:0,y:0,z:0},ax),host.body,w.body,true);j.setContactsEnabled(false);
-  w.host={part:hostPart,rp,rq,joint:j,ax};host.wheels.push(w);w.sync(true)}
-function unhost(w){const h=w.host;if(!h)return;if(h.joint&&world.getImpulseJoint(h.joint.handle))world.removeImpulseJoint(h.joint,true);const l=h.part.asm.wheels,i=l.indexOf(w);if(i>=0)l.splice(i,1);w.host=null}
+  w.host={part:hostPart,rp,rq,joint:j,ax};host.wheels.push(w);bump(host);w.sync(true)}
+function unhost(w){const h=w.host;if(!h)return;if(h.joint&&world.getImpulseJoint(h.joint.handle))world.removeImpulseJoint(h.joint,true);const l=h.part.asm.wheels,i=l.indexOf(w);if(i>=0)l.splice(i,1);bump(h.part.asm);w.host=null}
 const loosen=unhost;
 function mergeInto(A,B){if(A===B)return;const Aq=A.quat,Ap=A.pos,ws=B.wheels.map(w=>[w,w.host.part,w.host.rp,w.host.rq]);
   for(const[w]of ws)unhost(w);
@@ -59,16 +60,30 @@ function bpPoints(bp){const out=[];const add=(r,P,Qq)=>{for(const v of pointsOf(
 function bpMesh(bp){const g=new THREE.Group();for(const r of bp.parts){const m=partMesh(r.id,r.dim,r.color);m.position.set(...r.p);m.quaternion.set(...r.q);g.add(m)}
   for(const w of bp.wheels){const h=bp.parts[w.h],hq=new Q(...h.q),m=partMesh(w.id,w.dim,w.color);m.position.copy(new V(...w.p).applyQuaternion(hq).add(new V(...h.p)));m.quaternion.copy(hq.multiply(new Q(...w.q)));g.add(m)}return g}
 // --- the thing in your hands
-export const held={bp:null,mesh:null,pts:null,yaw:0,pose:0,hit:null,p:new V(),q:new Q(),dist:2.4,snap:false};
+export const held={bp:null,mesh:null,pts:null,yaw:0,pose:0,hit:null,p:new V(),q:new Q(),dist:2.4,snap:false,adj:null};
 export function hold(bp){letGo();held.bp=bp;held.mesh=bpMesh(bp);held.pts=bpPoints(bp);held.pose=bp.pose||0;held.yaw=0;held.mesh.traverse(o=>{if(o.isMesh)o.castShadow=false});scene.add(held.mesh);held.fresh=true;const b=new THREE.Box3().setFromPoints(held.pts),s=b.getSize(new V());held.dist=Math.min(4.2,1.5+Math.max(s.x,s.z)*.42)}
 export const holdPart=r=>hold(single(r));
-export function letGo(){if(held.mesh)scene.remove(held.mesh);held.bp=held.mesh=null}
+export function letGo(){thaw();held.adj=null;if(held.mesh)scene.remove(held.mesh);held.bp=held.mesh=null}
+// --- fine adjustment: the piece stays exactly where it was and moves only when told to
+let ice=[];const freeze=l=>{ice=l.map(p=>p);for(const a of new Set(l.map(p=>p.asm)))a.body.setBodyType(RAPIER.RigidBodyType.Fixed,true)};
+const thaw=()=>{const l=ice;ice=[];for(const a of new Set(l.map(p=>p.asm)))if(asms.has(a)){a.fix();a.body.wakeUp()}};
+export const STEPS=[[.01,5],[.05,15],[.25,45]];
+export function adjustHeld(){if(!held.bp||held.adj)return;held.adj={p:held.p.clone(),q:held.q.clone(),f:held.q.clone(),was:held.snap,from:false};held.snap=true}
+export function adjustPart(part){ // lift one part out of a build without letting the rest of it fall
+  const w=partPose(part),pinned=part.pinned;let host=part.asm.host?.part.asm;const rest=[...(host||part.asm).parts,...(host||part.asm).wheels.flatMap(x=>x.parts)].filter(p=>p!==part);
+  const r=take(part);holdPart(r);freeze(rest.filter(p=>asms.has(p.asm)));held.p.copy(w.p);held.q.copy(w.q);held.adj={p:w.p.clone(),q:w.q.clone(),f:w.q.clone(),from:true,pinned};held.snap=true}
+export function stopAdjust(){thaw();held.adj=null}
+const UP=new V(0,1,0);
+export function nudge(id,step,right){const a=held.adj;if(!a)return;const[m,deg]=STEPS[step],r=nearestAxis(a.f,right,UP)||new V(1,0,0);r.y=0;r.normalize();const f=new V().crossVectors(UP,r),t=deg*Math.PI/180;
+  const mv={up:[UP,1],down:[UP,-1],right:[r,1],left:[r,-1],away:[f,1],near:[f,-1]}[id],rt={turnl:[UP,1],turnr:[UP,-1],tipa:[r,-1],tipn:[r,1],rollr:[f,1],rolll:[f,-1]}[id];
+  if(mv)a.p.addScaledVector(mv[0],mv[1]*m);if(rt)a.q.premultiply(new Q().setFromAxisAngle(rt[0],rt[1]*t)).normalize()}
 const POSES=[new Q(),new Q().setFromAxisAngle(new V(0,0,1),Math.PI/2),new Q().setFromAxisAngle(new V(1,0,0),Math.PI/2),new Q().setFromAxisAngle(new V(1,0,0),Math.PI)];
 export function cast(o,d,max,excl){const r=new RAPIER.Ray(o,d),h=world.castRayAndGetNormal(r,max,false,undefined,undefined,excl);if(!h)return null;const t=h.timeOfImpact??h.toi;return{t,p:o.clone().addScaledVector(d,t),n:v3(h.normal),col:h.collider,part:colMap.get(h.collider.handle)||null}}
 const ext=(pts,q,ax,off)=>{let a=1e9,b=-1e9;const t=new V();for(const p of pts){const d=t.copy(p).applyQuaternion(q).dot(ax)+(off||0);if(d<a)a=d;if(d>b)b=d}return[a,b]};
 const nearestAxis=(q,want,n)=>{let best=null,bd=-1;for(const a of[new V(1,0,0),new V(0,1,0),new V(0,0,1)]){a.applyQuaternion(q);a.addScaledVector(n,-a.dot(n));if(a.length()<.7)continue;a.normalize();const d=a.dot(want);if(Math.abs(d)>bd){bd=Math.abs(d);best=d<0?a.negate():a}}return best};
 export function aim(o,d,right,dt,excl){ // position the held item each frame
-  if(!held.bp)return;const hit=cast(o,d,4.8,excl);held.hit=hit;let P,R;const yawQ=new Q();
+  if(!held.bp)return;if(held.adj){const a=held.adj;held.p.copy(a.p);held.q.copy(a.q);held.snap=true;const k=held.fresh?1:1-Math.exp(-dt*30);held.fresh=false;held.mesh.position.lerp(a.p,k);held.mesh.quaternion.slerp(a.q,k);held.mesh.traverse(m=>{if(m.isMesh)m.material=GHOST});return}
+  const hit=cast(o,d,4.8,excl);held.hit=hit;let P,R;const yawQ=new Q();
   const isWheel=PARTS[held.bp.parts[0].id].wheel&&held.bp.parts.length===1;
   if(hit&&hit.col){let n=hit.n.clone();if(n.dot(d)>0)n.negate();const tp=hit.part,tw=tp&&partPose(tp);
     let side;if(tw)side=nearestAxis(tw.q,right,n);if(!side){side=right.clone();side.addScaledVector(n,-side.dot(n));if(side.length()<.1)side.set(0,1,0).addScaledVector(n,-n.y);side.normalize();
@@ -84,7 +99,8 @@ export function aim(o,d,right,dt,excl){ // position the held item each frame
 }
 function touching(p,grow=.03){const out=new Set(),w=partPose(p);for(const c of colsOf(p.id,p.dim)){const s=c.s==='b'?new RAPIER.Cuboid(c.h[0]+grow,c.h[1]+grow,c.h[2]+grow):new RAPIER.Cylinder(c.h/2+grow,c.r+grow),cp=new V(...c.p).applyQuaternion(w.q).add(w.p),cq=w.q.clone().multiply(shapeQ(c));world.intersectionsWithShape(cp,cq,s,k=>{const o=colMap.get(k.handle);if(o&&o!==p)out.add(o);return true},undefined,undefined,undefined,p.asm.body)}return out}
 export function place(fasten,vel){ // returns 'fixed' | 'loose'
-  const h=held,bp=h.bp,hit=h.hit,a=build(bp,h.p,h.q),wheel=a.parts.length===1&&PARTS[a.parts[0].id].wheel;letGo();
+  const h=held,bp=h.bp,adj=h.adj,hit=adj?null:h.hit,a=build(bp,h.p,h.q),wheel=a.parts.length===1&&PARTS[a.parts[0].id].wheel;letGo();
+  if(adj&&fasten)return fixHere(a,wheel,adj);
   if(!fasten||!h.snap){if(vel)a.body.setLinvel(vel,true);return'loose'}
   let tp=hit.part&&hit.part.asm?hit.part:null;
   if(wheel){if(!tp||PARTS[tp.id].wheel)return'loose';const pw=partPose(a.parts[0]),tw=partPose(tp),r=relT(tw.p,tw.q,pw.p,pw.q);hang(a,tp,r.p,r.q);return'fixed'}
@@ -94,18 +110,25 @@ export function place(fasten,vel){ // returns 'fixed' | 'loose'
   if(tp){if(PARTS[tp.id].wheel)return'loose';pairs.push([near,tp])}else near.pinned=true;
   let A=a;for(const[p,o]of pairs){p.links.add(o);o.links.add(p);if(o.asm!==p.asm){const big=o.asm.parts.length>=p.asm.parts.length?o.asm:p.asm,small=big===o.asm?p.asm:o.asm;mergeInto(big,small);A=big}}
   A.fix();A.sync(true);return'fixed'}
+function fixHere(a,wheel,adj){ // fasten to whatever the piece touches, or pin it in place if that is nothing
+  if(wheel){const w=a.parts[0],pw=partPose(w);let tp=null,bd=1e9;for(const o of touching(w,.06)){if(PARTS[o.id].wheel)continue;const d=partPose(o).p.distanceTo(pw.p);if(d<bd){bd=d;tp=o}}if(!tp)return'loose';const tw=partPose(tp),r=relT(tw.p,tw.q,pw.p,pw.q);hang(a,tp,r.p,r.q);return'fixed'}
+  const pairs=[];for(const p of a.parts)for(const o of touching(p,.04))if(!o.asm.host&&!PARTS[o.id].wheel&&o.asm!==a)pairs.push([p,o]);
+  if(!pairs.length||adj.pinned)a.parts[0].pinned=true;let A=a;
+  for(const[p,o]of pairs){p.links.add(o);o.links.add(p);if(o.asm!==p.asm){const big=o.asm.parts.length>=p.asm.parts.length?o.asm:p.asm,small=big===o.asm?p.asm:o.asm;mergeInto(big,small);A=big}}
+  A.fix();A.sync(true);return pairs.length?'fixed':'air'}
 export function take(part){ // pull one part off whatever it belongs to
   const asm=part.asm,r={id:part.id,dim:part.dim,color:part.color,on:part.on};
   for(const w of[...asm.wheels])if(w.host.part===part)unhost(w);
   for(const n of part.links)n.links.delete(part);part.links.clear();
   if(asm.parts.length===1){asm.kill();return r}drop(part);splitUp(asm);return r}
 export function takeAll(asm){if(asm.host)asm=asm.host.part.asm;const bp=centre(capture(asm));for(const w of[...asm.wheels])w.kill();asm.kill();return bp}
-export function togglePin(part){let a=part.asm;if(a.host)a=a.host.part.asm,part=a.parts[0];if(a.pinned)a.parts.forEach(p=>p.pinned=false);else part.pinned=true;a.fix();a.body.wakeUp();for(const w of a.wheels)w.body.wakeUp();return a.pinned}
-export function recolor(part,c){part.color=c;const m=part.mesh,a=part.asm;a.group.remove(m);part.mesh=makeMesh(part);part.mesh.position.copy(part.lp);part.mesh.quaternion.copy(part.lq);a.group.add(part.mesh)}
+export function togglePin(part){let a=part.asm;if(a.host)a=a.host.part.asm,part=a.parts[0];if(a.pinned)a.parts.forEach(p=>p.pinned=false);else part.pinned=true;bump(a);a.fix();a.body.wakeUp();for(const w of a.wheels)w.body.wakeUp();return a.pinned}
+export function recolor(part,c){part.color=c;bump(part.asm);const m=part.mesh,a=part.asm;a.group.remove(m);part.mesh=makeMesh(part);part.mesh.position.copy(part.lp);part.mesh.quaternion.copy(part.lq);a.group.add(part.mesh)}
 export function cutRecord(r){const d=PARTS[r.id];if(!d.cut)return null;const dim=r.dim||d.dim;if(d.cut===3)return[0,1,2].map(()=>({id:'plank',dim:[dim[0],.04,.2]}));if(dim[0]<.35)return null;const n=[dim[0]/2,dim[1],dim[2]];return[{...r,dim:n},{...r,dim:n}]}
 export const removeAsm=a=>{for(const w of[...a.wheels])w.kill();a.kill()};
 // --- machines
 export const drive={seat:null,f:0,s:0,boost:false,up:false};const T=new V(),D=new V(),U=new V();
+let clock=0;export const setNow=t=>clock=t;
 export function machines(dt,onRocket){
   const sa=drive.seat?.asm;
   for(const a of asms){
@@ -119,7 +142,7 @@ export function machines(dt,onRocket){
       for(const w of a.wheels){const r=colsOf(w.parts[0].id)[0].r,s=w.host.ax.clone().applyQuaternion(hq).dot(ax);w.host.joint.configureMotorVelocity(s*sp/r,Math.abs(s)>.3?(drive.f?(eng?60:18):10):0);if(w.pos.y<r+.35||Math.abs(a.body.linvel().y)<.4)ground++;w.body.wakeUp()}
       if(ground&&(drive.s||drive.f)){const lv=a.body.linvel(),fs=lv.x*f.x+lv.z*f.z,av=a.body.angvel(),turn=-drive.s*Math.max(-1,Math.min(1,fs/3||0))*1.9;a.body.setAngvel({x:av.x,y:av.y+(turn-av.y)*Math.min(1,dt*9),z:av.z},true);const sx=-f.z,sz=f.x,sl=lv.x*sx+lv.z*sz,g=Math.min(1,dt*6);a.body.setLinvel({x:lv.x-sx*sl*g,y:lv.y,z:lv.z-sz*sl*g},true)}
     }else for(const w of a.wheels)w.host.joint.configureMotorVelocity(0,a.wasDriven?4:.4);
-    if(seated)a.wasDriven=true}
+    if(seated){a.wasDriven=true;a.driven=clock}}
 }
 export function syncAll(dt){for(const a of asms){a.sync();const y=a.group.position.y;if(y<-20||y>400){removeAsm(a);continue}for(const p of a.parts)if(p.mesh.userData.spin&&p.run)p.mesh.userData.spin.rotation.y+=dt*32}}
 export function saveBuilds(skip){const out=[];for(const a of asms){if(a.host||skip(a))continue;out.push({bp:capture(a),p:a.pos.toArray().map(v=>+v.toFixed(3)),q:a.quat.toArray().map(v=>+v.toFixed(4))})}return out}
