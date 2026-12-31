@@ -52,7 +52,7 @@ A piece joins whatever it touches, and the label under the dot says what will ha
 
 ## Credits
 
-The hands are the right arm of the [MakeHuman](http://www.makehumancommunity.org) base body and skin (CC0), taken from the npm package `ara3d-data` and posed by `tools/make_hands.py`.
+The hands are the right arm of the [MakeHuman](http://www.makehumancommunity.org) base body (CC0), taken from the npm package `ara3d-data`, then posed, simplified and given work gloves by `tools/make_hands.py`.
 
 ## Where things are
 

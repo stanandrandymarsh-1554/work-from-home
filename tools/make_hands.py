@@ -1,10 +1,9 @@
 """Bakes the first-person hands: takes the right arm of the MakeHuman base body (CC0, via the npm package ara3d-data),
-closes its own finger bones round a mug and an axe handle, and writes src/hands.bin and src/tex/hand.jpg.
-Usage: make_hands.py <ara3d-data/assets folder>. Needs numpy, scipy, pillow."""
+closes its own finger bones round a mug and an axe handle, and simplifies them into a plain, slightly chunky shape and writes src/hands.bin.
+Usage: make_hands.py <ara3d-data/assets folder>. Needs numpy, scipy."""
 import sys,gzip,struct,json,os,numpy as np
 from scipy.optimize import minimize
 from scipy.spatial.transform import Rotation as Ro
-from PIL import Image
 SRC=sys.argv[1];OUT=os.path.join(os.path.dirname(os.path.abspath(__file__)),'..','src');V=np.array
 b=gzip.decompress(open(SRC+'/base.pack','rb').read());n=struct.unpack('<I',b[4:8])[0];H=json.loads(b[8:8+n])
 A={a['name']:np.frombuffer(b,{'Uint32Array':'<u4','Uint8Array':'u1','Float32Array':'<f4'}[a['type']],a['length'],8+n+a['offset']) for a in H['arrays']}
@@ -43,7 +42,7 @@ def pose(ang,arm): # ang[f]=(flex1,flex2,flex3,spread,twist)
     for k in('lowerarm01.R','lowerarm02.R'): R[k]=rot(arm,np.zeros(3))
     return R
 def skin(R,X=X,W=W): m=np.einsum('vb,bij->vij',W,np.stack([R[k] for k in ARM]));return np.einsum('vij,vj->vi',m[:,:3,:3],X)+m[:,:3,3]
-def close(r,tilt,along,off,arm,lim,thumb0,zt,near): # cylinder of radius r across the palm; returns angles
+def close(r,tilt,along,off,arm,lim,thumb0,zt,near,ip): # cylinder of radius r across the palm; returns angles
     ca=V([np.sin(tilt),np.cos(tilt),0]) # its axis in the hand's frame
     ang={f:[0,0,0,0,0] for f in range(1,6)};sp={2:.05,3:0,4:-.04,5:-.10}
     palm=W[:,[bi[k] for k in ARM if k.startswith(('metacarpal','wrist'))]].sum(1)>.8
@@ -63,9 +62,9 @@ def close(r,tilt,along,off,arm,lim,thumb0,zt,near): # cylinder of radius r acros
         z=min((minimize(fc,rest*k,method='Powell',options=dict(xtol=1e-3)) for k in(.6,1)),key=lambda z:z.fun);ang[f]=[*z.x,sp[f],0]
     # thumb: pad on the cylinder, on the near side, bending no further than a thumb does
     s3=W[:,bi['finger1-3.R']]>.6;s2=W[:,bi['finger1-2.R']]>.6;sm=W[:,bi['finger1-1.R']]>.6
-    lb=V([-.8,-.15,-.15,-1.1,-1.1]);ub=V([1.1,.8,1.0,1.1,1.1]);want=V(near)/np.linalg.norm(near)
+    lb=V([-.8,.12,.15,-1.1,-1.1]);ub=V([1.1,.7,ip,1.1,1.1]);want=V(near)/np.linalg.norm(near)
     def cost(a):
-        q=dict(ang);q[1]=list(a);R=pose(q,arm);d3=dist(skin(R,X[s3],W[s3]),c)-r;d2=dist(skin(R,X[s2],W[s2]),c)-r;d1=dist(skin(R,X[sm],W[sm]),c)-r
+        q=dict(ang);q[1]=list(a);R=pose(q,arm);d3=dist(skin(R,X[s3],W[s3]),c)-r-.001;d2=dist(skin(R,X[s2],W[s2]),c)-r;d1=dist(skin(R,X[sm],W[sm]),c)-r
         tip=(R['finger1-3.R']@np.append(tj['finger1-3.R'],1))[:3];h=(tip-c)@ca
         e=(d3.min()*1e3)**2+.4*(d2.min()*1e3)**2+sum((np.minimum(d,0)**2).sum() for d in(d3,d2,d1))*2e5+((h-zt)*150)**2
         q=tip-c-ca*h;e+=60*max(0,.97-q[[0,2]]@want/np.linalg.norm(q))+0 # round the side the fingers do not cover
@@ -80,14 +79,25 @@ def subdivide(X,F,U,T): # Catmull-Clark, uv linear
     N=np.maximum(val,1)[:,None];Y=(Q+2*Rm+(N-3)*X)/N;be=ue[cnt==1];bd=np.zeros(nv,bool);bd[be.reshape(-1)]=True;Y[bd]=X[bd]
     e=ei.reshape(-1,4);V0=nv;V1=nv+len(ue);nf=np.arange(len(F))+V1;NF=np.concatenate([np.stack([F[:,i],e[:,i]+V0,nf,e[:,i-1]+V0],1) for i in range(4)])
     u=U[T];m=(u+np.roll(u,-1,1))/2;c=u.mean(1);NU=np.concatenate([np.stack([u[:,i],m[:,i],c,m[:,i-1]],1) for i in range(4)]);return np.concatenate([Y,ep,fc]),NF,NU.reshape(-1,2),np.arange(len(NF)*4).reshape(-1,4)
-# texture: only the hand and the wrist are kept
-im=Image.open(SRC+'/textures/skin_young_caucasian_male.jpg').convert('RGB');S=im.size[0];fu=UV[T];cen=fu.mean(1);isl=cen[:,1]<.3;boxes=[];U2=UV.copy();size=(1024,512)
-tex=Image.new('RGB',size);x0=0
-for sel,w in((isl,640),(~isl,384)):
-    u=fu[sel].reshape(-1,2);lo=u.min(0)-.003;hi=u.max(0)+.003;lo=np.maximum(lo,0);box=(lo[0]*S,(1-hi[1])*S,hi[0]*S,(1-lo[1])*S);tex.paste(im.crop([round(v) for v in box]).resize((w,512),Image.LANCZOS),(x0,0));q=np.unique(T[sel]);U2[q]=np.stack([(x0+(UV[q,0]-lo[0])/(hi[0]-lo[0])*w)/size[0],(UV[q,1]-lo[1])/(hi[1]-lo[1])],1);x0+=w;print('uv box',lo,hi,sel.sum())
-tex.save(OUT+'/tex/hand.jpg',quality=88)
+def simplify(X,F,W): # stylise: melt nails, tendons and creases, then plump the fingers back up
+    E=np.unique(np.sort(np.stack([F,np.roll(F,-1,1)],-1).reshape(-1,2),1),axis=0);n=np.bincount(E.reshape(-1),minlength=len(X));Y=X.copy()
+    ends=np.sort(np.stack([F,np.roll(F,-1,1)],-1).reshape(-1,2),1);u,c=np.unique(ends,axis=0,return_counts=True);rim=np.zeros(len(X),bool);rim[u[c==1].reshape(-1)]=True
+    def lap(Y): m=np.zeros_like(Y);np.add.at(m,E[:,0],Y[E[:,1]]);np.add.at(m,E[:,1],Y[E[:,0]]);d=m/np.maximum(n,1)[:,None]-Y;d[rim]=0;return d
+    for _ in range(SMOOTH): Y=Y+.5*lap(Y);Y=Y-.51*lap(Y)
+    for _ in range(3): Y=Y+.5*lap(Y)
+    N=np.zeros_like(Y);fn=np.cross(Y[F[:,2]]-Y[F[:,0]],Y[F[:,3]]-Y[F[:,1]]);np.add.at(N,F.reshape(-1),np.repeat(fn,4,0));N/=np.linalg.norm(N,axis=1,keepdims=True)+1e-12
+    if ((X-X.mean(0))*N).sum()<0: N=-N
+    fing=W[:,[bi[k] for k in ARM if k.startswith('finger')]].sum(1);return Y+N*(PLUMP*fing+.0008)[:,None]
+SMOOTH,PLUMP=14,.0030
+def coat(): # rubber-dipped work glove: fingers and palm are coated, the back and the cuff are knitted
+    fn=np.cross(X[F[:,2]]-X[F[:,0]],X[F[:,3]]-X[F[:,1]]);N=np.zeros_like(X);np.add.at(N,F.reshape(-1),np.repeat(fn,4,0));N/=np.linalg.norm(N,axis=1,keepdims=True)+1e-12
+    pal=W[:,[bi[k] for k in ARM if k.startswith('metacarpal')]].sum(1)>.5
+    if N[pal&(X[:,2]>np.median(X[pal,2]))][:,2].mean()<0: N=-N
+    tip=W[:,[bi[k] for k in ARM if k.endswith(('-2.R','-3.R')) ]].sum(1);side=np.clip(.5+N[:,2]*1.2,0,1)*np.clip((X[:,0]-.004)/.012,0,1)
+    return np.c_[np.maximum(tip,side),X[:,:2]*0]
+COAT=coat()
 def bake(G,arm,G2):
-    r,tilt,along,off,lim,th,zt,near=G;ang,c,ca=close(r,tilt,along,off,arm,lim,th,zt,near);Y=skin(pose(ang,arm));Y,f,u,t=subdivide(Y,F,U2,T)
+    r,tilt,along,off,lim,th,zt,near,ip=G;ang,c,ca=close(r,tilt,along,off,arm,lim,th,zt,near,ip);Y=skin(pose(ang,arm));Y,f,u,t=subdivide(simplify(Y,F,W),F,UV*0,T);Y,f,u,t=subdivide(Y,f,u,t);C,g,u2,t2=subdivide(COAT,F,UV*0,T);C=subdivide(C,g,u2,t2)[0][:,0]
     # into the grip's frame: y along the cylinder, x from its axis to the palm
     ey=ca;ex=V([0,0,-1.]);ex=ex-ey*(ex@ey);ex/=np.linalg.norm(ex);ez=-np.cross(ex,ey);yw=G2;ex,ez=ex*np.cos(yw)+ez*np.sin(yw),ez*np.cos(yw)-ex*np.sin(yw);B=np.stack([ex,ey,ez]);Y=(Y-c)@B.T
     wr=(np.zeros(3)-c)@B.T;el=(arm.apply(hj['lowerarm02.R'])-c)@B.T;print('wrist',wr.round(4).tolist(),'forearm',el.round(4).tolist(),'det',round(np.linalg.det(B)*np.linalg.det(M)))
@@ -95,9 +105,9 @@ def bake(G,arm,G2):
     key=np.round(np.c_[f.reshape(-1),u[t.reshape(-1)]*8192]).astype(int);k,first,inv=np.unique(key,axis=0,return_index=True,return_inverse=True);inv=inv.reshape(-1,4);vi=f.reshape(-1)[first];uu=u[t.reshape(-1)][first]
     if np.linalg.det(B)*np.linalg.det(M)<0: inv=inv[:,::-1];nr=-nr
     tri=np.concatenate([inv[:,[0,1,2]],inv[:,[0,2,3]]]);print('verts',len(vi),'tris',len(tri))
-    o=struct.pack('<II',len(vi),len(tri))+np.round(Y[vi]*1e5).astype('<i2').tobytes()+np.round(uu*32767).astype('<i2').tobytes()+np.round(nr[vi]*127).astype('i1').tobytes()
+    o=struct.pack('<II',len(vi),len(tri))+np.round(Y[vi]*1e5).astype('<i2').tobytes()+np.round(nr[vi]*127).astype('i1').tobytes()+np.round(np.clip((C[vi]-.4)/.2,0,1)*255).astype('u1').tobytes()
     o+=b'\0'*(-len(o)%4)+tri.astype('<u2').tobytes();return o+b'\0'*(-len(o)%4)
 bend=lambda ext,dev:Ro.from_euler('yz',[ext,dev])
-out=bake((.0405,.10,.084,.0005,(.75,.75,.45),(.15,.25,.35,.2,0),.012,(-.8,.6)),bend(-.3,.3),.55)
-out+=bake((.0135,.22,.078,.0005,(1.2,1.5,.9),(.3,.4,.5,.1,0),.024,(-.7,.7)),bend(-.2,.3),.5)
+out=bake((.0405,.10,.084,.0005,(.75,.75,.45),(.15,.25,.35,.2,0),.022,(-.95,.3),.45),bend(-.3,.3),.55)
+out+=bake((.0135,.22,.078,.0005,(1.2,1.5,.9),(.3,.4,.5,.1,0),.024,(-.7,.7),.9),bend(-.2,.3),.5)
 open(OUT+'/hands.bin','wb').write(out);print(len(out),'bytes')

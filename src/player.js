@@ -1,7 +1,6 @@
 import * as THREE from 'three';
 import {GB,M,manager} from './gfx.js';
 import handsUrl from './hands.bin?url';
-import skinUrl from './tex/hand.jpg';
 import {RAPIER,world,GRP} from './physics.js';
 import {colMap,partPose,drive} from './build.js';
 import {PARTS} from './parts.js';
@@ -9,15 +8,15 @@ import {sfx} from './audio.js';
 const V=THREE.Vector3;
 export const P={pos:new V(-2,.95,31),yaw:Math.PI,pitch:-.08,vy:0,ground:false,body:null,col:null,ctl:null,bob:0,sp:0};
 export const EYE=.72;let hand,mug,axe,swing=0,fpA;
-// MakeHuman's right hand (CC0), posed by tools/make_hands.py
+// MakeHuman's right hand (CC0), posed, simplified and gloved by tools/make_hands.py
 async function loadHands(to){manager.itemStart('hands');try{let b;if(handsUrl.startsWith('data:')){const t=atob(handsUrl.slice(handsUrl.indexOf(',')+1));const u=new Uint8Array(t.length);for(let i=0;i<t.length;i++)u[i]=t.charCodeAt(i);b=u.buffer}else b=await(await fetch(handsUrl)).arrayBuffer();
-  const map=new THREE.TextureLoader(manager).load(skinUrl);map.colorSpace=THREE.SRGBColorSpace;map.anisotropy=8;const mat=new THREE.MeshStandardMaterial({map,roughness:.6,envMapIntensity:.8});let o=0;
-  for(const[g,x,y,z]of to){const d=new DataView(b,o,8),n=d.getUint32(0,true),t=d.getUint32(4,true);o+=8;const p=new Int16Array(b,o,n*3),u=new Int16Array(b,o+n*6,n*2),nn=new Int8Array(b,o+n*10,n*3);o+=Math.ceil(n*13/4)*4;const ix=new Uint16Array(b,o,t*3);o+=Math.ceil(t*6/4)*4;
-    const G=new THREE.BufferGeometry();G.setAttribute('position',new THREE.BufferAttribute(Float32Array.from(p,v=>v/1e5),3));G.setAttribute('uv',new THREE.BufferAttribute(Float32Array.from(u,v=>v/32767),2));G.setAttribute('normal',new THREE.BufferAttribute(Float32Array.from(nn,v=>v/127),3));G.setIndex(new THREE.BufferAttribute(ix.slice(),1));const m=new THREE.Mesh(G,mat);m.position.set(x,y,z);m.frustumCulled=false;g.add(m)}
+  const mat=new THREE.MeshStandardMaterial({vertexColors:true,roughness:.8,envMapIntensity:.7}),knit=new THREE.Color('#565a5e'),dip=new THREE.Color('#2b6a86'),cc=new THREE.Color();let o=0;
+  for(const[g,x,y,z]of to){const d=new DataView(b,o,8),n=d.getUint32(0,true),t=d.getUint32(4,true);o+=8;const p=new Int16Array(b,o,n*3),nn=new Int8Array(b,o+n*6,n*3),k=new Uint8Array(b,o+n*9,n),col=new Float32Array(n*3);for(let i=0;i<n;i++)cc.lerpColors(knit,dip,k[i]/255).toArray(col,i*3);o+=Math.ceil(n*10/4)*4;const ix=new Uint16Array(b,o,t*3);o+=Math.ceil(t*6/4)*4;
+    const G=new THREE.BufferGeometry();G.setAttribute('position',new THREE.BufferAttribute(Float32Array.from(p,v=>v/1e5),3));G.setAttribute('color',new THREE.BufferAttribute(col,3));G.setAttribute('normal',new THREE.BufferAttribute(Float32Array.from(nn,v=>v/127),3));G.setIndex(new THREE.BufferAttribute(ix.slice(),1));const m=new THREE.Mesh(G,mat);m.position.set(x,y,z);m.frustumCulled=false;g.add(m)}
 }catch(e){console.warn('hands',e)}manager.itemEnd('hands')}
 function sleeve(g,w,a){ // knitted jumper: ribbed cuff, soft folds
   const W=new V(...w),d=new V(...a).sub(W),ax=d.clone().normalize(),u=new V(0,1,0).addScaledVector(ax,-ax.y).normalize(),v=new V().crossVectors(ax,u),N=56,K=60,pos=[],uv=[],ix=[];
-  for(let k=0;k<=K;k++){const t=k/K,s=.052+t*.42,cuff=t<.13;for(let i=0;i<=N;i++){const q=i/N*Math.PI*2;let r=cuff?.0335+.0011*Math.abs(Math.sin(q*22)):.0385+t*.03+.0032*Math.sin(t*46+Math.sin(q*2)*1.5+q)*(1-t*.5)+.0022*Math.sin(t*83+q*3);if(!cuff&&t<.2)r=Math.max(.034,r*(.86+(t-.13)*2));if(k===0)r=.029;const p=W.clone().addScaledVector(ax,s-(k===0?-.004:0)).addScaledVector(u,Math.cos(q)*r-t*t*.02).addScaledVector(v,Math.sin(q)*r);pos.push(p.x,p.y,p.z);uv.push(q*.045,s)}}
+  for(let k=0;k<=K;k++){const t=k/K,s=.024+t*.45,cuff=t<.13;for(let i=0;i<=N;i++){const q=i/N*Math.PI*2;let r=cuff?.0335+.0011*Math.abs(Math.sin(q*22)):.0385+t*.03+.0032*Math.sin(t*46+Math.sin(q*2)*1.5+q)*(1-t*.5)+.0022*Math.sin(t*83+q*3);if(!cuff&&t<.2)r=Math.max(.034,r*(.86+(t-.13)*2));if(k===0)r=.029;const p=W.clone().addScaledVector(ax,s-(k===0?-.004:0)).addScaledVector(u,Math.cos(q)*r-t*t*.02).addScaledVector(v,Math.sin(q)*r);pos.push(p.x,p.y,p.z);uv.push(q*.045,s)}}
   for(let k=0;k<K;k++)for(let i=0;i<N;i++){const a=k*(N+1)+i;ix.push(a,a+N+1,a+1,a+1,a+N+1,a+N+2)}
   const G=new THREE.BufferGeometry();G.setAttribute('position',new THREE.Float32BufferAttribute(pos,3));G.setAttribute('uv',new THREE.Float32BufferAttribute(uv,2));G.setIndex(ix);G.computeVertexNormals();const b=new GB();b.add('linen',G,'#9aa1a8');const m=b.build(false).children[0];m.material=m.material.clone();m.material.side=THREE.DoubleSide;g.add(m)}
 function label(x,y,z,r){const c=document.createElement('canvas');c.width=512;c.height=256;const k=c.getContext('2d');k.fillStyle='#b5382c';k.textAlign='center';k.font='800 74px system-ui';k.fillText('WORLD\u2019S',256,84);k.fillText('OKAYEST',256,156);k.font='700 44px system-ui';k.fillText('EMPLOYEE',256,212);const t=new THREE.CanvasTexture(c);t.colorSpace=THREE.SRGBColorSpace;t.anisotropy=8;const m=new THREE.Mesh(new THREE.CylinderGeometry(r,r,.05,30,1,true,-1.5,1.3),new THREE.MeshStandardMaterial({map:t,transparent:true,roughness:.35}));m.position.set(x,y,z);return m}
