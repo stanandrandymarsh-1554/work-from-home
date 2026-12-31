@@ -7,7 +7,7 @@ import {interior} from './interior.js';
 import {buildNature,initFx,updateFx,updateNature,chopTree,burst,trees,treeHooks,TREE_COL} from './nature.js';
 import {PARTS,partMesh,nameOf} from './parts.js';
 import * as B from './build.js';
-import {P,EYE,initPlayer,moveFree,placeCamera,doSwing,teleport} from './player.js';
+import {P,EYE,initPlayer,moveFree,placeCamera,doSwing,teleport,freeSpot} from './player.js';
 import {npcs,buildPeople,updatePeople,deliver,vanBusy,treeFelled,warn} from './people.js';
 import {S,save,on,emit,earn,salary,bagAdd,bagTake,mail,hadSave} from './state.js';
 import * as U from './ui.js';
@@ -147,7 +147,7 @@ function doAct(id,down){
   if(id==='cut'&&cutOk(p)){const w=B.partPose(p).p,c=B.cutRecord(p);if(!c)return U.toast('That is as short as it goes');const r=B.take(p),l=B.cutRecord(r);sfx('saw');burst(w.x,w.y,w.z,18,'#dcb888',.8,.035);l.forEach(pocket)}
 }
 function stash(){const b=B.held.bp;for(const r of B.flat(b))bagAdd(r);B.letGo();sfx('pick')}
-function getOut(){const s=B.drive.seat;if(!s)return;const w=B.partPose(s),r=new V(1,0,0).applyQuaternion(w.q);B.drive.seat=null;const a=new THREE.Euler().setFromQuaternion(w.q,'YXZ').y;P.yaw+=a;P.pitch=0;teleport(w.p.x+r.x*1.1,w.p.y+.9,w.p.z+r.z*1.1);P.col.setEnabled(true);engine(false,0);rocketNoise(false)}
+function getOut(){const s=B.drive.seat;if(!s)return;const w=B.partPose(s),r=new V(1,0,0).applyQuaternion(w.q);B.drive.seat=null;const a=new THREE.Euler().setFromQuaternion(w.q,'YXZ').y;P.yaw+=a;P.pitch=0;{const s=freeSpot(w.p,r);teleport(s.x,s.y,s.z)}P.col.setEnabled(true);engine(false,0);rocketNoise(false)}
 // ---------- deliveries
 function order(cart){S.orders.push(Object.entries(cart));S.seen.order=1;doSave()}
 let vanWait=4;
@@ -173,7 +173,7 @@ function iconMaker(){const sc=new THREE.Scene();sc.environment=scene.environment
 let idling=0,now=0,last=0,saveT=15,stockT=20,exhaust=0,hudEl,tick=0;
 function step(dt){
   world.timestep=dt;B.machines(dt,(p,d)=>{if((exhaust+=dt)>.02){exhaust=0;tmp.copy(d).normalize();burst(p.x-tmp.x*.5,p.y-tmp.y*.5,p.z-tmp.z*.5,2,['#ffb43c','#ff7a2c','#ddd'],.5,.13,.5)}});
-  if(!B.drive.seat)moveFree(dt,inp);world.step();inp.jump=false}
+  if(!B.drive.seat)moveFree(dt,inp);B.stepWorld();inp.jump=false}
 function frame(ts){
   requestAnimationFrame(frame);const raw=Math.min(.1,(ts-last)/1000||.016);last=ts;let dt=raw;now+=dt;uniforms.uTime.value=now;
   const paused=U.sheetOpen();
@@ -214,7 +214,7 @@ async function boot(){
   await texReady;for(const s of S.bag)U.icon(s.id,s.dim,s.color);if(S.bag.length)emit('bag');
   startEl.querySelector('.load').remove();const b=U.$(`<button class="go">${hadSave?'Carry on':'Clock in'}</button>`,startEl);U.$(`<small>${U.isTouch?'Left thumb walks, right thumb looks. Push the stick further to run.':'WASD to walk, mouse to look, click to take and fix. Shift runs.'}</small>`,startEl);
   b.onclick=()=>{startAudio();startEl.remove();started=true;if(short)barTip();for(const k of Object.keys(hudEl))hudEl[k].classList?.remove('hide');document.getElementById('stickhome')?.classList.remove('hide');if(!U.isTouch)try{cv.requestPointerLock()?.catch?.(()=>{noLock=true})}catch(e){noLock=true}};
-  setClock(()=>now);cv.addEventListener('webglcontextlost',()=>started&&doSave());requestAnimationFrame(frame);window.game={tris:()=>interior.tris,S,B,P,npcs,act,trees,world,piles,THREE,camera,scene,renderer,keys,hold,inp,get focus(){return focus},teleport,order,treeFelled,chopTree,setRes(d){dpr=d;dirty=true},get adj(){return B.held.adj},get size(){return[W,H,short]}};document.body.dataset.ready=1;
+  setClock(()=>now);cv.addEventListener('webglcontextlost',()=>started&&doSave());requestAnimationFrame(frame);window.game={moveFree,getOut,tris:()=>interior.tris,S,B,P,npcs,act,trees,world,piles,THREE,camera,scene,renderer,keys,hold,inp,get focus(){return focus},teleport,order,treeFelled,chopTree,setRes(d){dpr=d;dirty=true},get adj(){return B.held.adj},get size(){return[W,H,short]}};document.body.dataset.ready=1;
 }
 boot().catch(e=>{console.error(e);const l=startEl.querySelector('.load');if(l)l.outerHTML='<p>The game could not start. It needs a browser with WebGL 2. Try updating, or reload the page.</p>'});
 if('serviceWorker'in navigator&&import.meta.env.PROD&&location.protocol==='https:'&&!window.__SINGLE__)addEventListener('load',()=>navigator.serviceWorker.register('/sw.js').catch(()=>{}));

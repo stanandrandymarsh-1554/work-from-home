@@ -21,7 +21,7 @@ export class Asm{
 function attach(asm,p,lp,lq){ // give part record p a body
   const def=PARTS[p.id];p.asm=asm;p.lp=lp;p.lq=lq;p.cols=colsOf(p.id,p.dim).map(c=>{
     const d=(c.s==='b'?RAPIER.ColliderDesc.cuboid(...c.h):RAPIER.ColliderDesc.cylinder(c.h/2,c.r)),cp=new V(...c.p).applyQuaternion(lq).add(lp),cq=lq.clone().multiply(shapeQ(c));
-    d.setTranslation(cp.x,cp.y,cp.z).setRotation(cq).setDensity(def.dens).setFriction(def.wheel?1.7:.75).setRestitution(def.bounce?.9:.08).setCollisionGroups(GRP.PART);
+    d.setTranslation(cp.x,cp.y,cp.z).setRotation(cq).setDensity(def.dens).setFriction(def.wheel?1.7:.75).setRestitution(def.bounce?.9:.08).setCollisionGroups(GRP.PART).setActiveHooks(RAPIER.ActiveHooks.FILTER_CONTACT_PAIRS);
     const col=world.createCollider(d,asm.body);colMap.set(col.handle,p);return col});
   p.mesh??=makeMesh(p);p.mesh.position.copy(lp);p.mesh.quaternion.copy(lq);asm.group.add(p.mesh);asm.parts.push(p);asm.dirty=true;bump(asm);return p}
 function makeMesh(p){const m=partMesh(p.id,p.dim,p.color);if(PARTS[p.id].light){p.on??=true;const l=new THREE.PointLight('#ffe9c0',p.on?6:0,9,1.8);l.position.set(0,.03,.25);m.add(l);p.light=l}return m}
@@ -38,7 +38,7 @@ function hang(c,hostPart,A,X,motor=null,own=null){ // c turns on hostPart about 
   rebase(c,A,hq);c.body.setLinvel(h.body.linvel(),true);c.body.setAngvel({x:0,y:0,z:0},true);for(const p of c.parts)p.pinned=false;c.fix();
   const j=world.createImpulseJoint(RAPIER.JointData.revolute(lp,{x:0,y:0,z:0},ax),h.body,c.body,true);j.setContactsEnabled(false);
   c.host={part:hostPart,own:c.parts.includes(own)?own:c.parts[0],lp,ax,joint:j,motor};h.wheels.push(c);bump(h);c.sync(true)}
-function unhost(w){const h=w.host;if(!h)return;if(h.joint&&world.getImpulseJoint(h.joint.handle))world.removeImpulseJoint(h.joint,true);const a=h.part.asm,l=a.wheels,i=l.indexOf(w);if(i>=0)l.splice(i,1);bump(a);w.host=null}
+function unhost(w){const h=w.host;if(!h)return;kin(w,h.part.asm);if(h.joint&&world.getImpulseJoint(h.joint.handle))world.removeImpulseJoint(h.joint,true);const a=h.part.asm,l=a.wheels,i=l.indexOf(w);if(i>=0)l.splice(i,1);bump(a);w.host=null}
 const loosen=unhost;
 const sameLine=(p,x,q,y,d=.08)=>Math.abs(x.dot(y))>.98&&q.clone().sub(p).cross(x).length()<d;
 function canMerge(A,B){if(A===B)return true;if(rootOf(A)===rootOf(B)){if(!A.host||!B.host||A.host.part.asm!==B.host.part.asm)return false;const a=joints(A.host.part.asm),x=a.find(k=>k[0]===A),y=a.find(k=>k[0]===B);return sameLine(x[2],x[3],y[2],y[3])}return!(A.host&&B.host)&&!(A.host&&B.pinned)&&!(B.host&&A.pinned)}
@@ -49,7 +49,7 @@ function mergeInto(A,B){if(A===B)return A;if(A.host&&B.host){A.host.motor??=B.ho
 function islands(parts,skip){const seen=new Set(),isl=[];for(const s of parts){if(seen.has(s)||s===skip)continue;const c=[],st=[s];seen.add(s);while(st.length){const p=st.pop();c.push(p);for(const n of p.links)if(!seen.has(n)&&n!==skip){seen.add(n);st.push(n)}}isl.push(c)}return isl}
 function splitUp(asm){ // after a removal: every disconnected island becomes its own body
   const isl=islands(asm.parts),own=asm.host?.own;if(own)isl.sort((a,b)=>b.includes(own)-a.includes(own));const ks=joints(asm);
-  for(const c of isl.slice(1)){const b=new Asm(asm.pos,asm.quat);b.body.setLinvel(asm.body.linvel(),true);const mv=ks.filter(k=>c.includes(k[1]));for(const k of mv)unhost(k[0]);for(const p of c){drop(p);attach(b,p,p.lp,p.lq)}for(const k of mv)hang(k[0],k[1],k[2],k[3],c.includes(k[4])?k[4]:null,k[5]);b.fix();b.sync(true)}
+  for(const c of isl.slice(1)){const b=new Asm(asm.pos,asm.quat);kin(b,asm);b.body.setLinvel(asm.body.linvel(),true);const mv=ks.filter(k=>c.includes(k[1]));for(const k of mv)unhost(k[0]);for(const p of c){drop(p);attach(b,p,p.lp,p.lq)}for(const k of mv)hang(k[0],k[1],k[2],k[3],c.includes(k[4])?k[4]:null,k[5]);b.fix();b.sync(true)}
   asm.fix()}
 // --- blueprints: what you carry, copy and save
 // {parts:[{id,dim,p,q,l}], kids:[{h:host part,o:own part,a:anchor,x:axis,m:engine part,parts,kids}]}, all in the root's frame. Old saves have wheels:[{h,p,q}] instead of kids.
@@ -194,6 +194,19 @@ let clock=0;export const setNow=t=>clock=t;
 const motor=(j,v,k)=>j.configureMotorVelocity(v,Math.max(k,1e-4));
 const pressed=(k,side=1)=>Math.max(-1,Math.min(1,(k.u||0)*Math.max(drive.f,0)+(k.d||0)*Math.max(-drive.f,0)+side*((k.l||0)*Math.max(-drive.s,0)+(k.r||0)*Math.max(drive.s,0))));
 const turnOf=a=>a.host&&(a.host.own.turn?a.host.own:a.parts.find(p=>p.turn));
+// --- a calm physics step
+// Parts of one machine never push each other: they overlap wherever a pipe runs through a hub. Pieces that have just come apart get a moment to clear each other.
+let simT=0,kins=1,events;const kin=(a,b)=>{const k=a.kin&&a.kinT>simT?a.kin:b.kin&&b.kinT>simT?b.kin:kins++;a.kin=b.kin=k;a.kinT=b.kinT=simT+.7};
+export const body={h:-1}; // the player's collider: it stands on parts and nudges them, but must never squeeze them
+const hooks={filterContactPair(c1,c2){if(c1===body.h||c2===body.h)return null;const p=colMap.get(c1),q=colMap.get(c2);if(p&&q){const a=p.asm,b=q.asm;if(a===b||rootOf(a)===rootOf(b)||a.kin&&a.kin===b.kin&&a.kinT>simT)return null}return RAPIER.SolverFlags.COMPUTE_IMPULSE},filterIntersectionPair:()=>true};
+// No single step may add much speed. A shove takes several steps, a glitch happens in one.
+const LV=4,AV=25,LMAX=80,AMAX=75;
+export function stepWorld(){simT+=world.timestep;const l=[];
+  for(const a of asms){if(a.body.isFixed())continue;const v=a.body.linvel(),w=a.body.angvel();l.push([a,Math.hypot(v.x,v.y,v.z),Math.hypot(w.x,w.y,w.z)])}
+  world.step(events??=new RAPIER.EventQueue(true),hooks); // Rapier ignores hooks unless it is given an event queue
+  for(const[a,v0,w0]of l){const b=a.body,v=b.linvel(),w=b.angvel(),s=Math.hypot(v.x,v.y,v.z),r=Math.hypot(w.x,w.y,w.z);
+    if(!Number.isFinite(s+r)||!Number.isFinite(b.translation().y)){b.setTranslation(a.group.position,true);b.setRotation(a.group.quaternion,true);b.setLinvel({x:0,y:0,z:0},true);b.setAngvel({x:0,y:0,z:0},true);continue}
+    const m=Math.min(LMAX,v0*1.1+LV),n=Math.min(AMAX,w0*1.2+AV);if(s>m){const k=m/s;b.setLinvel({x:v.x*k,y:v.y*k,z:v.z*k},true)}if(r>n){const k=n/r;b.setAngvel({x:w.x*k,y:w.y*k,z:w.z*k},true)}}}
 export function machines(dt,onRocket){
   const sr=drive.seat&&rootOf(drive.seat.asm);let q,f,u,ax;if(sr){q=partPose(drive.seat).q;f=new V(0,0,-1).applyQuaternion(q);u=U.set(0,1,0).applyQuaternion(q);ax=new V().crossVectors(u,f);sr.wasDriven=true;sr.driven=clock}
   let ground=0,eng=0;if(sr)eng=tree(sr).reduce((n,a)=>n+a.parts.filter(p=>PARTS[p.id].engine).length,0);

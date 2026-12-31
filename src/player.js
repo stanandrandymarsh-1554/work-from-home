@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import {GB,M,manager} from './gfx.js';
 import handsUrl from './hands.bin?url';
 import {RAPIER,world,GRP} from './physics.js';
-import {colMap,partPose,drive} from './build.js';
+import {body,colMap,partPose,drive} from './build.js';
 import {PARTS} from './parts.js';
 import {sfx} from './audio.js';
 const V=THREE.Vector3;
@@ -21,8 +21,8 @@ function sleeve(g,w,a){ // knitted jumper: ribbed cuff, soft folds
   const G=new THREE.BufferGeometry();G.setAttribute('position',new THREE.Float32BufferAttribute(pos,3));G.setAttribute('uv',new THREE.Float32BufferAttribute(uv,2));G.setIndex(ix);G.computeVertexNormals();const b=new GB();b.add('linen',G,'#9aa1a8');const m=b.build(false).children[0];m.material=m.material.clone();m.material.side=THREE.DoubleSide;g.add(m)}
 function label(x,y,z,r){const c=document.createElement('canvas');c.width=512;c.height=256;const k=c.getContext('2d');k.fillStyle='#b5382c';k.textAlign='center';k.font='800 74px system-ui';k.fillText('WORLD\u2019S',256,84);k.fillText('OKAYEST',256,156);k.font='700 44px system-ui';k.fillText('EMPLOYEE',256,212);const t=new THREE.CanvasTexture(c);t.colorSpace=THREE.SRGBColorSpace;t.anisotropy=8;const m=new THREE.Mesh(new THREE.CylinderGeometry(r,r,.05,30,1,true,-1.5,1.3),new THREE.MeshStandardMaterial({map:t,transparent:true,roughness:.35}));m.position.set(x,y,z);return m}
 export function initPlayer(camera){
-  P.body=world.createRigidBody(RAPIER.RigidBodyDesc.kinematicPositionBased().setTranslation(P.pos.x,P.pos.y,P.pos.z));P.col=world.createCollider(RAPIER.ColliderDesc.capsule(.58,.28).setCollisionGroups(GRP.PLAYER),P.body);
-  const c=P.ctl=world.createCharacterController(.02);c.enableAutostep(.36,.12,true);c.enableSnapToGround(.3);c.setMaxSlopeClimbAngle(.95);c.setApplyImpulsesToDynamicBodies(true);c.setCharacterMass(70);
+  P.body=world.createRigidBody(RAPIER.RigidBodyDesc.kinematicPositionBased().setTranslation(P.pos.x,P.pos.y,P.pos.z));P.col=world.createCollider(RAPIER.ColliderDesc.capsule(.58,.28).setCollisionGroups(GRP.PLAYER),P.body);body.h=P.col.handle;
+  const c=P.ctl=world.createCharacterController(.02);c.enableAutostep(.36,.12,true);c.enableSnapToGround(.3);c.setMaxSlopeClimbAngle(.95);c.setApplyImpulsesToDynamicBodies(true);c.setCharacterMass(18);
   hand=new THREE.Group();camera.add(hand);
   mug=new THREE.Group();axe=new THREE.Group();axe.visible=false;
   { const m=new GB(),x=-.078,y=.005,z=-.035,R=.0405;
@@ -46,6 +46,10 @@ export function moveFree(dt,inp){
   P.pos.x+=m.x;P.pos.y+=m.y;P.pos.z+=m.z;if(P.pos.y<-8)P.pos.set(-2,1.2,31);P.body.setNextKinematicTranslation(P.pos);
   P.sp=Math.hypot(m.x,m.z)/Math.max(dt,.001);if(P.ground&&P.sp>.5){const o=P.bob;P.bob+=dt*P.sp*1.75;if(Math.floor(o/Math.PI)!==Math.floor(P.bob/Math.PI))sfx('step',P.pos.y>1.2)}
 }
+// somewhere beside a seat where nobody ends up standing inside the machine
+export function freeSpot(p,right){const cap=new RAPIER.Capsule(.58,.3),q={x:0,y:0,z:0,w:1},a0=Math.atan2(right.z,right.x);
+  for(const lift of[.25,.9,1.6,2.6])for(const d of[1.1,1.6,2.2,2.9])for(const t of[0,Math.PI,.8,-.8,2.3,-2.3,1.57,-1.57]){const s=new V(p.x+Math.cos(a0+t)*d,p.y+lift+.25,p.z+Math.sin(a0+t)*d);if(s.y<.95)s.y=.95;if(!world.intersectionWithShape(s,q,cap,undefined,undefined,P.col))return s}
+  return new V(p.x,p.y+3,p.z)}
 export function teleport(x,y,z){P.pos.set(x,y,z);P.vy=0;P.vx=P.vz=0;P.body.setTranslation(P.pos,true)}
 const eQ=new THREE.Euler(0,0,0,'YXZ');let sY=null,view=0;
 export function placeCamera(cam,dt,holding){

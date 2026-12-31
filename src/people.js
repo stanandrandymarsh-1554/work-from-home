@@ -29,7 +29,7 @@ function carMesh(kind,color){
 const groundY=z=>{const a=Math.abs(z);return a<4?-.08:a<6?-.08+(a-4)/2*.11:.03};
 class Car{
   constructor(kind,color){Object.assign(this,carMesh(kind,color));this.kind=kind;this.x=0;this.z=0;this.yaw=0;this.v=0;scene.add(this.g);this.body=world.createRigidBody(RAPIER.RigidBodyDesc.kinematicPositionBased());const k=this.k;world.createCollider(RAPIER.ColliderDesc.cuboid(k.W/2,.45,k.L/2).setTranslation(0,.75,0).setCollisionGroups(GRP.CAR),this.body);world.createCollider(RAPIER.ColliderDesc.cuboid(k.W/2-.1,(k.roof-1)/2,(k.g[2]-k.g[0])/2).setTranslation(0,(k.roof+1)/2,(k.g[2]+k.g[0])/2).setCollisionGroups(GRP.CAR),this.body);cars.push(this)}
-  put(x,z,yaw){this.x=x;this.z=z;this.yaw=yaw;this.path=null;this.v=0;this.sync(1);this.show(true)}
+  put(x,z,yaw){this.x=x;this.z=z;this.yaw=yaw;this.path=null;this.v=0;this.sync(1);const y=groundY(z);this.body.setTranslation({x,y,z},true);this.body.setRotation({x:0,y:Math.sin(yaw/2),z:0,w:Math.cos(yaw/2)},true);this.show(true)}
   show(v){this.g.visible=v;this.body.setEnabled(v)}
   sync(){const y=groundY(this.z);this.g.position.set(this.x,y,this.z);this.g.rotation.y=this.yaw;this.body.setNextKinematicTranslation({x:this.x,y,z:this.z});this.body.setNextKinematicRotation({x:0,y:Math.sin(this.yaw/2),z:0,w:Math.cos(this.yaw/2)})}
   follow(pts,speed,rev,done){const c=new THREE.CatmullRomCurve3(pts.map(p=>new THREE.Vector3(p[0],0,p[1])),false,'centripetal');this.path={c,L:c.getLength(),d:0,speed,rev,done}}
