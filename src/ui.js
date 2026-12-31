@@ -41,11 +41,26 @@ export function driving(on,set){if(document.body.classList.contains('driving')==
     e.addEventListener('pointerdown',q=>{q.preventDefault();if(pid!==null)return;pid=q.pointerId;e.setPointerCapture?.(pid);at(q)});e.addEventListener('pointermove',q=>{if(q.pointerId===pid)at(q)});e.addEventListener('pointerup',off);e.addEventListener('pointercancel',off);e.addEventListener('lostpointercapture',off);return e};
   steer=[mk('steer',[['Steer left',-90],['Steer right',90]],'x'),mk('pedals',[['Forward',0],['Reverse',180]],'z')]}
 let ctlKey='';
-export function controls(list,act){if(!list){if(el.ctl){el.ctl.remove();el.ctl=null;ctlKey=''}return}
-  const st=c=>c.kind==='engine'?(c.p.on?['Always running',1]:['Runs with the arrows',0]):c.free?[/wheel|swivel|shaft/.test(c.kind)?'Free':'Disconnected',0]:[c.kind==='wheel'?'Driven':c.kind==='swivel'?'Steers':'Connected',1],k=list.map(c=>c.name+st(c)[0]).join();if(el.ctl&&k===ctlKey)return;ctlKey=k;
-  el.ctl??=$('<div id="ctl"></div>');el.ctl.innerHTML='';const row=(h,on,id)=>{const b=$(`<button class="${on?'on':''}" aria-pressed="${!!on}">${h}</button>`,el.ctl);b.onclick=()=>act(id,true)};
-  list.forEach((c,i)=>{const[t,on]=st(c);row(`<b>${isTouch||i>8?'':`<kbd>${i+1}</kbd>`}${c.name}</b><span>${t}</span>`,on,'ctl:'+i)});
-  const w=list.filter(c=>c.kind==='wheel');if(w.length>1)row(`<b>${w.some(c=>!c.free)?'Free all wheels':'Drive all wheels'}</b>`,0,'ctl:all');if(!list.length)$('<p>Nothing to control yet. Add wheels, a rocket or a propeller.</p>',el.ctl)}
+// what an arrow does to one item: +1/-1 about its axis, 0 nothing. Unbound items show their normal behaviour.
+export const bound=(c,k)=>c.keys?c.keys[k]||0:k==='u'?c.def||0:k==='d'?-c.def||0:0;
+const thrust=c=>c.kind==='rocket'||c.kind==='prop';
+export function bindOptions(l){const o=[{t:'Nothing',v:l.map(()=>0)}],add=(t,f,s)=>o.push({t,v:l.map(f),s});if(l.every(thrust))return add('Fires',()=>1),o;
+  const T=(c,v)=>thrust(c)?1:v,r=l.filter(c=>c.roll),mix=r.length>1&&new Set(r.map(c=>c.roll)).size>1,say=v=>r.length&&!mix&&r.length===l.length?(r[0].roll===v?'rolls forward':'rolls back'):l.every(c=>c.kind==='swivel')?(v<0?'turns right':'turns left'):mix?'wheels oppose':'';
+  if(mix&&r.length===l.length){add('Roll forward',c=>c.roll);add('Roll back',c=>-c.roll)}
+  add('Clockwise',c=>T(c,-1),say(-1));add('Counter-clockwise',c=>T(c,1),say(1));return o}
+export function controls(list,act,edit,seat){if(!list){if(el.ctl){el.ctl.remove();el.ctl=null;ctlKey=''}return}
+  const st=c=>c.kind==='engine'?(c.p.on?['Always running',1]:['Runs with the arrows',0]):c.free?[/wheel|swivel|shaft/.test(c.kind)?'Free':'Disconnected',0]:[c.keys?'Your buttons':c.kind==='wheel'?'Driven':c.kind==='swivel'?'Steers':'Connected',1];
+  const sel=edit?list.filter(c=>edit.has(c.p)):[],K=[['u','Up',0],['d','Down',180],['l','Left',-90],['r','Right',90]],opt=sel.length?bindOptions(sel):[],cell=k=>opt.find(o=>sel.every((c,j)=>o.v[j]===bound(c,k)))||{t:'Mixed'};
+  const k=list.map(c=>c.name+st(c)[0]+(edit?.has(c.p)||'')).join()+!!edit+seat.nosteer+K.map(x=>sel.length?cell(x[0]).t+cell(x[0]).s:'').join();if(el.ctl&&k===ctlKey)return;ctlKey=k;
+  el.ctl??=$('<div id="ctl"></div>');const top=el.ctl.scrollTop;el.ctl.innerHTML='';el.ctl.classList.toggle('edit',!!edit);const row=(h,on,id,c='')=>{const b=$(`<button class="${on?'on ':''}${c}" aria-pressed="${!!on}">${h}</button>`,el.ctl);b.onclick=()=>act(id,true)},key=t=>isTouch?'':`<kbd>${t}</kbd>`;
+  if(!list.length){$('<p>Nothing to control yet. Add wheels, a rocket or a propeller.</p>',el.ctl);return}
+  if(edit)$(`<p>${sel.length?'Tap an arrow to change what it does.':'Pick one or more, then set the arrows.'}</p>`,el.ctl);
+  if(sel.length){for(const[x,n,d]of K){const o=cell(x);row(`${arrow(d)}<i><b>${o.t}</b>${o.s?`<span>${o.s}</span>`:''}</i>`,0,'bind:'+x,'ar');el.ctl.lastChild.setAttribute('aria-label',`${n}: ${o.t}`)}}
+  list.forEach((c,i)=>{if(edit&&c.kind==='engine')return;const[t,on]=st(c);row(`<b>${i>8?'':key(i+1)}${c.name}</b><span>${edit?(edit.has(c.p)?'Picked':c.keys?'Your buttons':'Normal buttons'):t}</span>`,edit?edit.has(c.p):on,'ctl:'+i)});
+  const w=list.filter(c=>c.kind==='wheel');
+  if(edit){if(sel.some(c=>c.keys))row(`<b>${key('X')}Back to normal</b>`,0,'bind:reset','act');row(`<b>${key('B')}Done</b>`,0,'bind','act go2')}
+  else{if(w.length>1)row(`<b>${w.some(c=>!c.free)?'Free all wheels':'Drive all wheels'}</b>`,0,'ctl:all','act');if(w.length)row(`<b>Car steering</b><span>${seat.nosteer?'Off':'On'}</span>`,!seat.nosteer,'ctl:steer');row(`<b>${key('B')}Change buttons</b>`,0,'bind','act go2')}
+  el.ctl.scrollTop=top}
 let lastK='';
 export function prompts(title,sub,list,act){ // list: [id,label,key,main]
   const k=title+'|'+sub+'|'+list.map(a=>a[0]+a[1]).join();if(k===lastK)return;lastK=k;

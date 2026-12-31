@@ -36,6 +36,7 @@ On an iPhone, open the site in Safari, then Share, Add to Home Screen. It runs f
 | Fine adjust: freeze a piece, then nudge, turn, tip or roll it | N | Adjust |
 | Drive | WASD or arrows | Arrow buttons |
 | In the seat: choose what it controls | C, then 1 to 9 | Controls |
+| In the seat: change what the arrows do | C, then B: pick with 1 to 9, press an arrow to change it, X for normal | Controls, Change buttons |
 | Free or connect the wheel you look at | L | Spin freely, Connect drive |
 | Joint: solid or turning | J | Make it turn, Make solid |
 | Bag, map, menu | B, M, O | Top right |
