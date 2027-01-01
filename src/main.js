@@ -6,9 +6,9 @@ import {buildWorld,interact,piles,computer,updateDoors} from './world.js';
 import {interior} from './interior.js';
 import {buildNature,initFx,updateFx,updateNature,chopTree,burst,trees,treeHooks,TREE_COL} from './nature.js';
 import {PARTS,partMesh,nameOf} from './parts.js';
-import * as B from './build.js';import * as R from './ropes.js';
+import * as B from './build.js';import * as R from './ropes.js';import {carMesh} from './cars.js';
 import {P,EYE,initPlayer,moveFree,placeCamera,doSwing,teleport,freeSpot} from './player.js';
-import {npcs,moveCars,buildPeople,updatePeople,deliver,vanBusy,treeFelled,warn} from './people.js';
+import {npcs,cars,moveCars,buildPeople,updatePeople,deliver,vanBusy,treeFelled,warn} from './people.js';
 import {S,save,on,emit,earn,salary,bagAdd,bagTake,mail,hadSave} from './state.js';
 import * as U from './ui.js';
 import {record,undo,canUndo,setClock} from './undo.js';
@@ -235,7 +235,7 @@ async function boot(){
   await texReady;for(const s of S.bag)U.icon(s.id,s.dim,s.color);if(S.bag.length)emit('bag');
   startEl.querySelector('.load').remove();const b=U.$(`<button class="go">${hadSave?'Carry on':'Clock in'}</button>`,startEl);U.$(`<small>${U.isTouch?'Left thumb walks, right thumb looks. Push the stick further to run.':'WASD to walk, mouse to look, click to take and fix. Shift runs.'}</small>`,startEl);
   b.onclick=()=>{startAudio();startEl.remove();started=true;if(short)barTip();for(const k of Object.keys(hudEl))hudEl[k].classList?.remove('hide');document.getElementById('stickhome')?.classList.remove('hide');if(!U.isTouch)try{cv.requestPointerLock()?.catch?.(()=>{noLock=true})}catch(e){noLock=true}};
-  setClock(()=>now);cv.addEventListener('webglcontextlost',()=>started&&doSave());requestAnimationFrame(frame);window.game={R,advance,moveFree,getOut,tris:()=>interior.tris,S,B,P,npcs,act,trees,world,piles,THREE,camera,scene,renderer,keys,hold,inp,get focus(){return focus},teleport,order,treeFelled,chopTree,setRes(d){dpr=d;dirty=true},get adj(){return B.held.adj},get size(){return[W,H,short]}};document.body.dataset.ready=1;
+  setClock(()=>now);cv.addEventListener('webglcontextlost',()=>started&&doSave());requestAnimationFrame(frame);window.game={R,carMesh,cars,updatePeople,advance,moveFree,getOut,tris:()=>interior.tris,S,B,P,npcs,act,trees,world,piles,THREE,camera,scene,renderer,keys,hold,inp,get focus(){return focus},teleport,order,treeFelled,chopTree,setRes(d){dpr=d;dirty=true},get adj(){return B.held.adj},get size(){return[W,H,short]}};document.body.dataset.ready=1;
 }
 boot().catch(e=>{console.error(e);const l=startEl.querySelector('.load');if(l)l.outerHTML='<p>The game could not start. It needs a browser with WebGL 2. Try updating, or reload the page.</p>'});
 if('serviceWorker'in navigator&&import.meta.env.PROD&&location.protocol==='https:'&&!window.__SINGLE__)addEventListener('load',()=>navigator.serviceWorker.register('/sw.js').catch(()=>{}));

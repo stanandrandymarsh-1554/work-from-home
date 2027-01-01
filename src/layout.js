@@ -7,12 +7,12 @@ export const LOTS=[
   L(1,-24,1,'Brenda','#d9d4c5',{storeys:2},{car:'#8c1f22',kind:'sedan'}),
   L(2,24,1,'Doug','#8fa08c',{storeys:1},{car:'#23364f',kind:'pickup'}),
   L(3,-48,1,'Marcy','#e6e6e2',{storeys:2},{car:'#e8e8e6',kind:'suv'}),
-  L(4,48,1,'Hank','#b9a98a',{storeys:1},{car:'#3b3d40',kind:'suv'}),
+  L(4,48,1,'Hank','#b9a98a',{storeys:1},{car:'#3b3d40',kind:'muscle'}),
   L(5,0,-1,'Linda','#eeeae0',{storeys:2},{car:'#c9ccd0',kind:'sedan'}),
-  L(6,-24,-1,'Phil','#6f7f8c',{storeys:2},{car:'#2f5a3c',kind:'suv'}),
-  L(7,24,-1,'Tammy','#c7b8b0',{storeys:2},{car:'#d9a521',kind:'sedan'}),
+  L(6,-24,-1,'Phil','#6f7f8c',{storeys:2},{car:'#2f5a3c',kind:'minivan'}),
+  L(7,24,-1,'Tammy','#c7b8b0',{storeys:2},{car:'#d9a521',kind:'hatch'}),
   L(8,-48,-1,'Gus','#7d8a72',{storeys:1},{car:'#4a2f28',kind:'pickup'}),
-  L(9,48,-1,'Yolanda','#dfe3e6',{storeys:2},{car:'#1c4c74',kind:'sedan'}),
+  L(9,48,-1,'Yolanda','#dfe3e6',{storeys:2},{car:'#1c4c74',kind:'fullsuv'}),
 ];
 export const HOME=LOTS[0];
 // lot-local (lx,lz) -> world; lz grows away from the road

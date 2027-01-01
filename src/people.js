@@ -1,6 +1,7 @@
 // Neighbours, their cars, through traffic and the delivery van.
 import * as THREE from 'three';
 import {GB,M,rng} from './gfx.js';
+import {carMesh} from './cars.js';
 import {RAPIER,world,GRP} from './physics.js';
 import {LOTS,HOME,toWorld,FLOOR,DOOR_X,DRIVE_X} from './layout.js';
 import {S,emit,mail,spend} from './state.js';
@@ -10,24 +11,6 @@ export const npcs=[],cars=[];
 export const moveCars=f=>{for(const c of cars)if(c.g.visible)c.slide(f)}; // spread a car's move over this frame's physics steps
 let scene;const R=Math.random,rnd=(a,b)=>a+R()*(b-a),pick=a=>a[Math.floor(R()*a.length)];
 // ---------------- cars
-const KIND={sedan:{L:4.5,W:1.8,hood:.9,belt:.98,tail:1.0,roof:1.42,g:[-.95,-.35,.75,1.45]},suv:{L:4.6,W:1.9,hood:1.05,belt:1.12,tail:1.12,roof:1.74,g:[-2.05,-1.9,.7,1.25],lift:.1},pickup:{L:5.3,W:1.95,hood:1.12,belt:1.16,tail:1.12,roof:1.82,g:[-.55,-.45,.75,1.3],lift:.14,bed:1},van:{L:5.6,W:2.05,hood:1.15,belt:1.25,tail:1.2,roof:2.5,g:[-2.7,-2.68,1.35,2.05],lift:.1,van:1}};
-function carMesh(kind,color){
-  const k=KIND[kind],gb=new GB(),h=k.L/2,lift=k.lift||0,wr=.34+lift*.35,wz=k.L*.3,b=.3+lift,W=k.W-.16;
-  const s=new THREE.Shape();s.moveTo(-h+.1,b);s.lineTo(-wz-wr-.06,b);s.absarc(-wz,b,wr+.06,Math.PI,0,true);s.lineTo(wz-wr-.06,b);s.absarc(wz,b,wr+.06,Math.PI,0,true);s.lineTo(h-.1,b);s.quadraticCurveTo(h,b+.05,h,b+.25);s.quadraticCurveTo(h-.02,k.hood-.08,h-.3,k.hood-.03);s.lineTo(k.g[3],k.belt);s.lineTo(k.g[0],k.tail);s.lineTo(-h+.12,k.tail-.03);s.quadraticCurveTo(-h,k.tail-.06,-h,k.tail-.3);s.lineTo(-h,b+.15);s.closePath();
-  const ex=(sh,w,bev,seg=3)=>new THREE.ExtrudeGeometry(sh,{depth:w-bev*2,bevelEnabled:true,bevelSize:bev,bevelThickness:bev,bevelSegments:seg,curveSegments:12}).translate(0,0,-(w-bev*2)/2).rotateY(-Math.PI/2);
-  gb.add('paint',ex(s,k.W,.07),color);
-  const gs=new THREE.Shape(),[g0,g1,g2,g3]=k.g;gs.moveTo(g0,k.belt-.03);gs.lineTo(g1,k.roof-.05);gs.quadraticCurveTo((g1+g2)/2,k.roof+.03,g2,k.roof-.05);gs.lineTo(g3,k.belt-.03);gs.closePath();
-  if(k.van)gb.add('paint',ex(gs,W,.06),color);else gb.add('glass',ex(gs,W-.1,.05),'#fff');
-  if(k.van){const w=new THREE.Shape();w.moveTo(1.42,k.belt+.02);w.lineTo(1.24,k.belt+.7);w.lineTo(.75,k.belt+.7);w.lineTo(.75,k.belt+.02);w.closePath();gb.add('glass',ex(w,W+.04,.01,1),'#fff');gb.box('glass','#fff',0,(k.belt+k.roof)/2-.12,(g2+g3)/2+.06,W-.24,.95,.03,-Math.atan2(g3-g2,k.roof-k.belt))}
-  else{gb.box('paint',color,0,k.roof-.005,(g1+g2)/2,W-.2,.05,g2-g1+.1);const pil=(za,zb)=>{const l=Math.hypot(zb-za,k.roof-k.belt),a=Math.atan2(zb-za,k.roof-k.belt);for(const x of[-1,1])gb.box('paint',color,x*(W/2-.06),(k.belt+k.roof)/2-.03,(za+zb)/2,.05,l,.09,a)};pil(g0,g1);pil(g3,g2);pil((g0+g3)/2-.15,(g1+g2)/2-.1)}
-  if(k.bed){gb.box('rubber','#1b1d1f',0,k.tail+.002,(-h+g0)/2,k.W-.3,.02,h+g0-.25);for(const x of[-1,1])gb.box('paint',color,x*(k.W/2-.1),k.tail+.1,(-h+g0)/2,.09,.22,h+g0-.08);gb.box('paint',color,0,k.tail+.1,-h+.08,k.W-.12,.22,.08)}
-  for(const x of[-1,1]){gb.box('glow','#fff',x*(k.W/2-.3),k.hood-.24,h-.005,.34,.13,.06);gb.box('paint','#8e1512',x*(k.W/2-.24),k.tail-.24,-h+.0,.3,.16,.06);gb.box('paint',color,x*(k.W/2+.05),k.belt+.08,g3-.25,.18,.13,.1);for(const z of[.35,-.75])if(!k.van&&!(k.bed&&z<0))gb.box('chrome','#bbb',x*(k.W/2+.005),k.belt-.14,z,.02,.03,.16);gb.box('rubber','#25282a',x*(k.W/2-.02),b+.07,0,.06,.1,wz*2-wr*2-.2)}
-  gb.box('rubber','#151718',0,k.hood-.28,h,.62,.16,.05);gb.box('rubber','#202325',0,b+.08,h-.01,k.W-.2,.17,.08);gb.box('rubber','#202325',0,b+.08,-h+.01,k.W-.2,.17,.08);gb.box('trim','#eceae0',0,b+.26,-h-.01,.42,.14,.03);
-  const g=gb.build(),wheels=[];const wg=new GB();wg.cyl('rubber','#1c1d1f',0,0,0,wr,wr,.22,26,0,0,Math.PI/2);wg.tor('rubber','#202224',.1,0,0,wr-.05,.05,0,Math.PI/2);for(const s of[-1,1]){wg.cyl('chrome','#b4b9bd',s*.108,0,0,wr*.64,wr*.64,.02,22,0,0,Math.PI/2);for(let i=0;i<5;i++)wg.box('rubber','#2a2c2e',s*.12,Math.cos(i*1.257)*wr*.42,Math.sin(i*1.257)*wr*.42,.01,wr*.28,wr*.16,-i*1.257)}
-  const wm=wg.build();for(const x of[-1,1])for(const z of[-1,1]){const w=wm.clone();w.position.set(x*(k.W/2-.1),wr,z*wz);g.add(w);wheels.push(w)}
-  if(kind==='van'){const c=document.createElement('canvas');c.width=512;c.height=160;const x=c.getContext('2d');x.fillStyle='#f0a321';x.fillRect(0,0,512,160);x.fillStyle='#22262a';x.font='800 78px system-ui';x.textAlign='center';x.fillText('PartsBay',256,86);x.font='600 34px system-ui';x.fillText('probably on time',256,132);const t=new THREE.CanvasTexture(c);t.colorSpace=THREE.SRGBColorSpace;const m=new THREE.MeshStandardMaterial({map:t,roughness:.4});for(const s of[-1,1]){const p=new THREE.Mesh(new THREE.PlaneGeometry(2.6,.8),m);p.position.set(s*(W/2+.012),1.72,-1.05);p.rotation.y=s*Math.PI/2;g.add(p)}}
-  return{g,wheels,k,wr};
-}
 const groundY=z=>{const a=Math.abs(z);return a<4?-.08:a<6?-.08+(a-4)/2*.11:.03};
 class Car{
   constructor(kind,color){Object.assign(this,carMesh(kind,color));this.kind=kind;this.x=0;this.z=0;this.yaw=0;this.v=0;scene.add(this.g);this.body=world.createRigidBody(RAPIER.RigidBodyDesc.kinematicPositionBased());const k=this.k;world.createCollider(RAPIER.ColliderDesc.cuboid(k.W/2,.45,k.L/2).setTranslation(0,.75,0).setCollisionGroups(GRP.CAR),this.body);world.createCollider(RAPIER.ColliderDesc.cuboid(k.W/2-.1,(k.roof-1)/2,(k.g[2]-k.g[0])/2).setTranslation(0,(k.roof+1)/2,(k.g[2]+k.g[0])/2).setCollisionGroups(GRP.CAR),this.body);cars.push(this)}
@@ -38,6 +21,7 @@ class Car{
   follow(pts,speed,rev,done){const c=new THREE.CatmullRomCurve3(pts.map(p=>new THREE.Vector3(p[0],0,p[1])),false,'centripetal');this.path={c,L:c.getLength(),d:0,speed,rev,done}}
   update(dt,blockers){const p=this.path;if(!p)return;const left=p.L-p.d,sg=p.rev?-1:1,fx=Math.sin(this.yaw)*sg,fz=Math.cos(this.yaw)*sg;let want=Math.min(p.speed,Math.sqrt(Math.max(.05,left)*5)+.25);
     if(p.through)want=p.speed;let stop=false;for(const b of blockers){if(b===this||b.hidden)continue;const dx=b.x-this.x,dz=b.z-this.z,a=dx*fx+dz*fz,s=Math.abs(dx*fz-dz*fx);if(a>0&&a<this.k.L/2+(b.k?b.k.L/2+2:2)+this.v*.7&&s<(b.k?1.7:1.5)){want=0;stop=true;if(b.player&&!this.honk){this.honk=4;sfx('horn')}}}
+    if(!p.through&&this!==van){const az=Math.abs(this.z),nose=az-this.k.L/2;if(nose>3.6&&nose<6&&fz*this.z<0)for(const b of blockers)if(b!==this&&b.k&&b.path&&Math.abs(b.z)<6&&Math.abs(b.x-this.x)<20){const ahead=(this.x-b.x)*Math.sin(b.yaw)*(b.path.rev?-1:1);if(ahead>-5){want=0;stop=true;break}}} // give way before pulling out of a drive
     if(this.honk>0)this.honk=Math.max(0,this.honk-dt);
     this.stuck=stop?(this.stuck||0)+dt:0;if(this.stuck>9&&!blockers[0].near?.(this))want=1.5;
     this.v+=Math.max(-14*dt,Math.min(4*dt,want-this.v));this.v=Math.max(0,this.v);p.d+=this.v*dt;const t=Math.min(1,p.d/p.L),q=p.c.getPointAt(t),a=p.c.getTangentAt(t);this.x=q.x;this.z=q.z;this.yaw=Math.atan2(a.x*sg,a.z*sg);for(const w of this.wheels)w.rotation.x+=this.v*sg*dt/this.wr;this.sync();if(t>=.999){this.path=null;this.v=0;p.done?.()}}
@@ -104,9 +88,9 @@ export function deliver(onDrop){ // PartsBay van
 export const vanBusy=()=>van.busy;
 export function buildPeople(sc){scene=sc;
   for(const l of LOTS){if(l.player)continue;const n=new Npc(l),c=new Car(l.kind,l.car),[x,z]=toWorld(l,DRIVE_X,15.5);c.put(x,z,parkYaw(l));c.parked=true;n.car=c;npcs.push(n);if(l.i%3===0){n.hide(true);n.wait(rnd(4,20))}}
-  van=new Car('van','#efeeea');van.show(false);for(const[k,c]of[['sedan','#5a6670'],['suv','#a8a08f'],['pickup','#7a2f22']]){const t=new Car(k,c);t.show(false);through.push(t)}}
+  van=new Car('van','#efeeea');van.show(false);for(const[k,c]of[['sedan','#5a6670'],['suv','#a8a08f'],['pickup','#7a2f22'],['hatch','#b9bec2'],['fullsuv','#1f2326']]){const t=new Car(k,c);t.show(false);through.push(t)}}
 export function updatePeople(dt,pl){ear=pl;const me={x:pl.x,z:pl.z,player:true,hidden:Math.abs(pl.y)>3,near:c=>Math.hypot(c.x-pl.x,c.z-pl.z)<7},bl=[me,...npcs.filter(n=>!n.hidden),...cars.filter(c=>c.g.visible&&(c.path||Math.abs(c.z)<5))];
   for(const n of npcs)n.update(dt,pl);for(const c of cars)if(c.g.visible)c.update(dt,bl);
-  nextCar-=dt;if(nextCar<0){nextCar=rnd(9,24);const c=through.find(c=>!c.g.visible);if(c){const e=R()<.5;c.put(e?-165:165,e?2:-2,e?Math.PI/2:-Math.PI/2);c.follow(e?[[-165,2],[0,2],[165,2]]:[[165,-2],[0,-2],[-165,-2]],rnd(9,12),false,()=>c.show(false));c.path.through=true;c.v=9}}}
+  nextCar-=dt;if(nextCar<0){nextCar=rnd(9,24);const free=through.filter(c=>!c.g.visible),c=free.length>through.length-3&&pick(free);if(c){const e=R()<.5;c.put(e?-165:165,e?2:-2,e?Math.PI/2:-Math.PI/2);c.follow(e?[[-165,2],[0,2],[165,2]]:[[165,-2],[0,-2],[-165,-2]],rnd(9,12),false,()=>c.show(false));c.path.through=true;c.v=9}}}
 export function treeFelled(t){if(t.lot.player)return false;npcs.find(n=>n.lot===t.lot)?.anger(t);return true}
 export function warn(t){if(t.lot.player)return;const n=npcs.find(n=>n.lot===t.lot);if(n&&!n.hidden&&!n.mad){n.speak('Hey! Hands off that tree!');}}
