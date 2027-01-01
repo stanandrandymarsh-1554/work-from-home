@@ -34,7 +34,10 @@ function sunFollow(){camera.getWorldDirection(lc);lc.y=0;lc.normalize().multiply
 let W=1,H=1,seenW=0,seenH=0,dirty=true,short=false;const iosApp=navigator.standalone===true;
 function measure(){const w=innerWidth,h=innerHeight;if(w===seenW&&h===seenH)return;seenW=w;seenH=h;W=w;H=h;short=false;
   if(iosApp){const a=Math.min(screen.width,screen.height),b=Math.max(screen.width,screen.height),fh=w>h?a:b;if(Math.abs(w-(w>h?b:a))<2&&fh-h>1&&fh-h<=110){H=fh;short=true}}
+  // upright, iOS cuts pinned elements off at the short height but still paints ordinary page content below it
+  const tall=short&&h>w;document.documentElement.classList.toggle('tall',tall);document.documentElement.style.setProperty('--fh',H+'px');document.documentElement.style.setProperty('--ih',h+'px');
   dirty=true;emit('layout');if(short&&started)barTip()}
+addEventListener('scroll',()=>{if(scrollX||scrollY)scrollTo(0,0)});
 let tipped=false;function barTip(){if(!tipped&&W>H){tipped=true;U.toast('Bar at the bottom? Turn your phone upright, then back.')}}
 // Resizing wipes the canvas, so it only ever happens right before a frame is drawn (see frame()).
 function resize(){dirty=false;renderer.setPixelRatio(dpr);renderer.setSize(W,H,false);cv.style.width=W+'px';cv.style.height=H+'px';document.documentElement.style.setProperty('--cy',H/2+'px');camera.aspect=W/H;camera.fov=W>H?68:80;camera.updateProjectionMatrix();if(composer){composer.setPixelRatio(dpr);composer.setSize(W,H)}}
