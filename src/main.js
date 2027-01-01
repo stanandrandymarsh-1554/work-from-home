@@ -6,7 +6,7 @@ import {buildWorld,interact,piles,computer,updateDoors} from './world.js';
 import {interior} from './interior.js';
 import {buildNature,initFx,updateFx,updateNature,chopTree,burst,trees,treeHooks,TREE_COL} from './nature.js';
 import {PARTS,partMesh,nameOf} from './parts.js';
-import * as B from './build.js';
+import * as B from './build.js';import * as R from './ropes.js';
 import {P,EYE,initPlayer,moveFree,placeCamera,doSwing,teleport,freeSpot} from './player.js';
 import {npcs,moveCars,buildPeople,updatePeople,deliver,vanBusy,treeFelled,warn} from './people.js';
 import {S,save,on,emit,earn,salary,bagAdd,bagTake,mail,hadSave} from './state.js';
@@ -57,7 +57,7 @@ const ADJK={KeyR:'adj:up',KeyF:'adj:down',ArrowLeft:'adj:left',ArrowRight:'adj:r
 addEventListener('keydown',e=>{if(!started)return;if(e.code==='Escape'||e.code==='Tab'&&U.sheetOpen()){if(U.sheetOpen()){U.closeSheet();e.preventDefault()}return}if(U.sheetOpen()||ctlOpen&&B.drive.seat&&e.code==='Tab')return;if(['Space','Tab','ArrowUp','ArrowDown'].includes(e.code))e.preventDefault();if(e.repeat)return;if((e.ctrlKey||e.metaKey)&&e.code==='KeyZ'){e.preventDefault();return act('undo',true)}
   if(B.drive.seat){if(e.code==='KeyC')return act('controls',true);if(/^Digit[1-4]$/.test(e.code)){keys[e.code]=1;return}}
   if(B.held.adj){const a=ADJK[e.code];if(a){e.preventDefault();return act(a,true)}}keys[e.code]=1;
-  const m={KeyE:'interact',KeyR:e.shiftKey?'rotfine':'rotate',KeyT:'tip',KeyG:'drop',KeyQ:'throw',KeyX:'stash',KeyC:'cut',KeyF:'pin',KeyV:'whole',KeyP:'paint',KeyB:'bag',Tab:'bag',KeyM:'map',KeyO:'menu',KeyN:'adjust',KeyJ:'joint',KeyL:'free',KeyZ:'undo'}[e.code];if(m)act(m,true);else if(/^Digit[1-7]$/.test(e.code))act('slot',+e.code[5]-1)});
+  const m={KeyE:'interact',KeyR:e.shiftKey?'rotfine':'rotate',KeyT:'tip',KeyG:'drop',KeyQ:'throw',KeyX:'stash',KeyC:'cut',KeyF:'pin',KeyV:'whole',KeyP:'paint',KeyB:'bag',Tab:'bag',KeyM:'map',KeyO:'menu',KeyN:'adjust',KeyJ:'joint',KeyL:'free',KeyU:'untie',KeyZ:'undo'}[e.code];if(m)act(m,true);else if(/^Digit[1-7]$/.test(e.code))act('slot',+e.code[5]-1)});
 addEventListener('keyup',e=>{keys[e.code]=0;if(ADJK[e.code]===rep?.id)rep=null});addEventListener('blur',()=>{for(const k in keys)keys[k]=0;hold.primary=0});
 cv.addEventListener('pointerdown',e=>{if(!started)return;if(e.pointerType==='mouse'){if(ctlOpen&&B.drive.seat){look={id:e.pointerId,x:e.clientX,y:e.clientY,moved:9};cv.setPointerCapture(e.pointerId);return}if(!locked()&&!look){try{const r=cv.requestPointerLock?.();r?.catch?.(()=>{noLock=true})}catch(_){noLock=true}if(noLock){look={id:e.pointerId,x:e.clientX,y:e.clientY,moved:0}}else return}if(locked()){if(e.button===0)act('primary',true);if(e.button===2)act(B.held.adj?'unadjust':'drop',true)}return}
   if(e.clientX<innerWidth*.45&&!stick&&!B.drive.seat){const el=U.$('<div id="stick"><i></i></div>');el.style.left=e.clientX+'px';el.style.top=e.clientY+'px';stick={id:e.pointerId,x:e.clientX,y:e.clientY,el}}else if(!look)look={id:e.pointerId,x:e.clientX,y:e.clientY,moved:0};cv.setPointerCapture(e.pointerId)});
@@ -83,6 +83,11 @@ function setControl([what,a,b]){const seat=B.drive.seat,l=ctl.filter(c=>ctlPick.
   if(a==='run'){for(const c of l)if(c.kind==='engine'){c.p.on=b==='1';c.p.asm.body.wakeUp()}return}
   const c=ctl[+a];if(!c)return;const had=ctlPick.has(c.p);if(!ctlPick.many)ctlPick.clear();had?ctlPick.delete(c.p):(ctlPick.add(c.p),flash(c))}
 function setFree(p,v){if(B.driven(p))B.setFree(p,v);else p.free=v;const w=B.partPose(p).p;p.asm.body.wakeUp();burst(w.x,w.y,w.z,10,v?'#e8eceb':'#7be086',.9,.05);sfx('click')}
+// ropes: point at one thing, then at another
+function tieHere(){const id=B.held.bp.parts[0].id,h=B.held.hit,t=PARTS[id].tie,name=PARTS[id].name.toLowerCase();if(!h||h.part?.asm.contents)return U.toast('Point at something close to tie it to');const e=R.endAt(h),a=R.pending.end;
+  if(!a){R.pending.id=id;R.pending.end=e;sfx('click');return U.toast(`Now point at where the other end of the ${name} goes`)}
+  const d=R.endSpot(a).distanceTo(h.p);if(!a.part&&!e.part)return U.toast('One end has to be on something you can move');if(d<.1)return U.toast('That is the same spot');if(d>t.max)return U.toast(`Too far. It reaches ${t.max} metres`);
+  R.pending.end=null;B.letGo();R.tie(id,a,e);sfx('fix');S.fixed=(S.fixed||0)+1;burst(h.p.x,h.p.y,h.p.z,5,'#e8c98f',.5,.03)}
 let focus=null,chopCd=0,rummage=null;const dir=new V(),right=new V(),tmp=new V();
 const inCone=(p,r,c)=>{tmp.copy(p).sub(camera.position);const d=tmp.length();return d<r&&(d<.5||tmp.dot(dir)/d>c)};
 function findFocus(){
@@ -97,22 +102,24 @@ function findFocus(){
   return null}
 const cutOk=p=>!!PARTS[p.id].cut&&!p.asm.contents;
 const root=p=>B.rootOf(p.asm);let join=null,joinT=0;
-function joinText(){const j=join;if(!j)return['',''];if(j.blocked)return['No room here','it would end up inside something'];const n=j.on?nameOf(j.on,j.dim):'';return j.servo?['Turns with the servo','set its buttons from the driver seat']:j.drives?['Motor drives: '+nameOf(j.drives),'spins when the engine runs']:j.mode==='motor'?['On the motor shaft','spins when the engine runs']:j.mode==='spin'?['Turns freely on: '+n,'']:j.mode==='solid'?[(j.spins?'Spins with: ':'Fixed to: ')+n,'']:j.mode==='pin'&&j.air?['Pinned in mid-air','touching nothing']:['','']}
+const DISC={servo:['Turns with the servo','set its buttons from the driver seat'],piston:['Moves with the piston','set its buttons from the driver seat'],spring:['On the spring','it gives under weight'],shock:['On the shock absorber','it gives under weight'],turntable:['On the turntable','it turns freely'],joint:['On the ball joint','it swings every way']};
+function joinText(){const j=join;if(!j)return['',''];if(j.tie){const e=R.pending.end,h=B.held.hit;return e?[h?`Other end, ${R.endSpot(e).distanceTo(h.p).toFixed(1)} m`:'Point at where the other end goes','']:['Point at something to tie it to','']}if(j.blocked)return['No room here','it would end up inside something'];const n=j.on?nameOf(j.on,j.dim):'';return j.servo?DISC[j.servo]:j.cog?['Geared to: '+n,'their shafts meet']:j.gear?['On the gearbox shaft','turns when the gears turn']:j.drives?['Motor drives: '+nameOf(j.drives),'spins when the engine runs']:j.mode==='motor'?['On the motor shaft','spins when the engine runs']:j.mode==='spin'?['Turns freely on: '+n,'']:j.mode==='solid'?[(j.spins?'Spins with: ':'Fixed to: ')+n,'']:j.mode==='pin'&&j.air?['Pinned in mid-air','touching nothing']:['','']}
 function options(){ // [id,label,key,main]
   if(U.sheetOpen()||B.held.adj)return[];if(B.drive.seat){const l=[['interact','Get out','E'],['controls',ctlOpen?'Close':'Controls','C']];if(ctl.some(c=>c.kind==='rocket'&&!c.free))l.push(['boost','Boost','Shift']);if(ctl.some(c=>c.kind==='prop'&&!c.free))l.push(['lift','Lift','Space']);if(!U.isTouch){const x=B.extras(B.drive.seat);if(x.length)l.push(['','Your buttons',x.join(' ')])}return l}
+  if(B.held.bp&&PARTS[B.held.bp.parts[0].id].tie)return[['primary',R.pending.end?'Tie other end':'Tie here','Click',1],['stash','To bag','X']];
   if(B.held.bp){const s=B.held.snap,w=PARTS[B.held.bp.parts[0].id].wheel&&B.held.bp.parts.length===1,part=B.held.hit?.part;return[['primary',s?(w&&!part?'Put down':'Fix here'):'Let go','Click',1],['adjust','Adjust','N'],...(join?.can?[['joint',/spin|motor/.test(join.mode)?'Make solid':'Make it turn','J']]:[]),['rotate','Turn','R'],['tip','Tip over','T'],['drop','Drop loose','G'],['stash','To bag','X'],['throw','Throw','Q'],...(PARTS[B.held.bp.parts[0].id].cut&&B.held.bp.parts.length===1?[['cut','Cut','C']]:[])]}
   const j=['jump','Jump','Space'],f=focus;if(!f)return U.isTouch?[j]:[];
   if(f.t==='npc')return[['interact','Say hi','E',1],j];if(f.t==='pc')return[['interact','Sit down','E',1]];if(f.t==='int')return[['interact',f.i.label(),'E',1],j];
   if(f.t==='pile')return f.p.ready>now?[j]:[['interact','Rummage','E',1],j];if(f.t==='tree')return[['primary','Chop','Click',1],j];
-  if(f.t==='part'){const p=f.p,d=PARTS[p.id],a=root(p);if(p.asm.contents)return[['interact','Open','E',1],j];const l=[];if(d.seat)l.push(['interact','Sit','E',1],['primary','Take','Click']);else{l.push(['primary','Take','Click',1]);if(d.toggle||d.rocket||d.prop)l.push(['interact',d.engine?(p.on?'Stop engine':'Start engine'):p.on?'Switch off':'Switch on','E'])}
-    l.push(['adjust','Adjust','N']);{const o=B.driven(p);if(o)l.push(['free',PARTS[o.id].servo?(B.isFree(o)?'Connect servo':'Let servo loose'):B.isFree(o)?(B.steers(o)?'Connect steering':'Connect drive'):(B.steers(o)?'Swivel freely':'Spin freely'),'L'])}if(B.count(a)>1)l.push(['whole','Carry whole','V']);l.push(['pin',a.pinned?'Unpin':'Pin down','F']);if(cutOk(p))l.push(['cut',PARTS[p.id].cut===3?'Saw planks':'Cut in half','C']);l.push(['paint','Paint','P'],j);return l}
+  if(f.t==='part'){const p=f.p,d=PARTS[p.id],a=root(p);if(p.asm.contents)return[['interact','Open','E',1],j];const l=[];if(d.seat)l.push(['interact','Sit','E',1],['primary','Take','Click']);else{l.push(['primary','Take','Click',1]);if(d.gear)l.push(['interact','Swap direction','E']);if(d.toggle||d.rocket||d.prop)l.push(['interact',d.engine?(p.on?'Stop engine':'Start engine'):p.on?'Switch off':'Switch on','E'])}
+    if(R.on(p).length)l.push(['untie','Untie','U']);l.push(['adjust','Adjust','N']);{const o=B.driven(p);if(o)l.push(['free',PARTS[o.id].servo?(B.isFree(o)?'Connect ':'Let ')+(PARTS[o.id].lin?'piston':'servo')+(B.isFree(o)?'':' loose'):B.isFree(o)?(B.steers(o)?'Connect steering':'Connect drive'):(B.steers(o)?'Swivel freely':'Spin freely'),'L'])}if(B.count(a)>1)l.push(['whole','Carry whole','V']);l.push(['pin',a.pinned?'Unpin':'Pin down','F']);if(cutOk(p))l.push(['cut',PARTS[p.id].cut===3?'Saw planks':'Cut in half','C']);l.push(['paint','Paint','P'],j);return l}
   return[j]}
 function title(){const f=focus;if(U.sheetOpen())return['',''];if(B.held.bp)return joinText();if(!f||f.t==='drive')return['',''];
   if(f.t==='npc')return[f.n.name,'neighbour'];if(f.t==='pc')return['Your computer','work, parts, mail'];if(f.t==='int')return[f.i.label(),''];if(f.t==='pile')return['Scrap heap',f.p.ready>now?'picked clean for now':'who knows what is in there'];
   if(f.t==='tree')return[f.tree.lot.player?'Your tree':`${f.tree.lot.name}'s tree`,f.tree.lot.player?'yours to chop':'will be noticed'];
   if(f.t==='part'){const a=root(f.p),n=B.count(a);return[f.p.asm.contents?'Delivery':nameOf(f.p.id,f.p.dim),(n>1?n+' parts, ':'')+(a.pinned?'pinned down':'loose')]}return['','']}
 const pocket=r=>{bagAdd(r);U.toast(nameOf(r.id,r.dim)+' to bag')};
-const UNDO=new Set(['primary','drop','throw','stash','cut','slot','whole','pin','adjust']);
+const UNDO=new Set(['primary','drop','throw','stash','cut','slot','whole','pin','adjust','untie']);
 function act(id,down){
   if(id==='undo'){if(down===false||U.sheetOpen())return;if(B.drive.seat)return U.toast('Get out first');rep=null;const r=undo();if(!r)return U.toast('Nothing to undo');if(r.adj&&r.adj.p.distanceTo(P.pos)<7){B.held.adj={...r.adj,from:false};B.held.snap=true}sfx('pick');U.toast('Undone');noTake=now+.4;return}
   if(id.startsWith('adj:')){if(down===false){if(rep?.id===id)rep=null}else if(B.held.adj){const r=B.nudge(id.slice(4),adjStep,right);rep={id,t:.38};if(r==='stuck'||r==='noturn'){U.toast(r==='stuck'?'Up against something':'No room to turn it');rep=null}else sfx('click')}return}
@@ -129,11 +136,12 @@ function doAct(id,down){
   if(U.sheetOpen())return;const H=B.held,f=focus;
   if(id==='slot'){if(B.drive.seat)return;const r=S.bag[down===true?0:down];if(!r)return;if(H.bp)stash();const i=S.bag.indexOf(r);const t=bagTake(i<0?0:i);if(t){B.holdPart(t);sfx('pick')}return}
   if(H.bp){
+    if(PARTS[H.bp.parts[0].id].tie&&id!=='stash'){if(id==='primary')tieHere();return}
     if(id==='joint'){if(join?.can){H.flip=!H.flip;joinT=0;sfx('click')}return}
     if(id==='adjust'){B.adjustHeld();sfx('click');return}
     if(H.adj&&id!=='primary'&&id!=='stash')return;
     if(H.blocked&&/^(primary|drop|throw)$/.test(id))return U.toast('No room here. Move it clear first');
-    if(id==='primary'){const wasAdj=H.adj,r=B.place(true);sfx(r!=='loose'?'fix':'drop');noTake=now+.5;if(r==='air')U.toast('Not touching anything, so it is pinned in mid-air');if(r==='loose'&&wasAdj)U.toast('A wheel needs something to go on');if(r==='motor')U.toast('On the motor shaft. Start the engine to spin it.','good');if(r==='servo')U.toast('On the servo. Sit in the seat to move it.','good');if(r!=='loose'){S.fixed=(S.fixed||0)+1;burst(H.p.x,H.p.y,H.p.z,5,'#e8c98f',.5,.03)}hold.primary=0}
+    if(id==='primary'){const wasAdj=H.adj,r=B.place(true);sfx(r!=='loose'?'fix':'drop');noTake=now+.5;if(r==='air')U.toast('Not touching anything, so it is pinned in mid-air');if(r==='loose'&&wasAdj)U.toast('A wheel needs something to go on');if(r==='motor'&&!join?.gear)U.toast('On the motor shaft. Start the engine to spin it.','good');if(r==='servo'&&/servo|piston/.test(join?.servo))U.toast(`On the ${join.servo}. Sit in the seat to move it.`,'good');if(r!=='loose'){S.fixed=(S.fixed||0)+1;burst(H.p.x,H.p.y,H.p.z,5,'#e8c98f',.5,.03)}hold.primary=0}
     if(id==='drop'){B.place(false);sfx('drop')}if(id==='throw'){const v=dir.clone().multiplyScalar(9);v.y+=2;B.place(false,v);sfx('drop')}
     if(id==='rotate')H.yaw+=Math.PI/4;if(id==='rotfine')H.yaw+=Math.PI/12;if(id==='tip'){H.pose=(H.pose+1)%4;sfx('click')}
     if(id==='stash')stash();if(id==='cut'){const c=B.cutRecord(H.bp.parts[0]);if(c){sfx('saw');burst(H.p.x,H.p.y,H.p.z,14,'#dcb888',.6,.03);B.letGo();c.slice(1).forEach(r=>bagAdd(r));B.holdPart(c[0]);U.toast('Cut. The rest is in your bag.')}else U.toast('That is as short as it goes')}
@@ -143,11 +151,13 @@ function doAct(id,down){
   if(id==='interact'){if(f.t==='npc')f.n.greet();if(f.t==='pc'){work.active=Math.max(work.active,60);S.seen.pc=1;openComputer(order)}if(f.t==='int'){f.i.act();sfx('door')}if(f.t==='pile'&&!(f.p.ready>now)&&!rummage)rummage={p:f.p,t:1.1}}
   if(f.t!=='part')return;const p=f.p,d=PARTS[p.id];if(!B.asms.has(p.asm))return;
   if(p.asm.contents){if(id==='interact'||id==='primary')openBox(p.asm);return}
+  if(id==='untie'){const r=R.untie(p);if(r){bagAdd({id:r});sfx('pick');U.toast(PARTS[r].name+' to bag')}return}
   if(id==='adjust'){B.adjustPart(p);sfx('pick');return}
   if(id==='primary'){if(now<noTake)return;B.holdPart(B.take(p));sfx('pick');hold.primary=0}
-  if(id==='interact'){if(d.seat){B.drive.seat=p;P.yaw=0;P.pitch=0;const a=p.asm;if(a.pinned&&a.wheels.some(w=>w.parts.some(x=>PARTS[x.id].wheel))){a.parts.forEach(x=>x.pinned=false);a.fix()}P.col.setEnabled(false);sfx('door');S.seen.drive=1;ctlT=0;{const n=B.setupServos(p);if(n)U.toast(n>1?'Your servos are on buttons 1 to 4. Change that in Controls.':'Your servo is on two of the buttons 1 to 4. Change that in Controls.','good')}if(stick){stick.el.remove();stick=null}inp.sx=inp.sz=0}
+  if(id==='interact'){if(d.seat){B.drive.seat=p;P.yaw=0;P.pitch=0;const a=p.asm;if(a.pinned&&a.wheels.some(w=>w.parts.some(x=>PARTS[x.id].wheel))){a.parts.forEach(x=>x.pinned=false);a.fix()}P.col.setEnabled(false);sfx('door');S.seen.drive=1;ctlT=0;{const n=B.setupServos(p);if(n)U.toast('Your servos and pistons are on buttons 1 to 4. Change that in Controls.','good')}if(stick){stick.el.remove();stick=null}inp.sx=inp.sz=0}
+    else if(d.gear){p.on=!p.on;B.touch(p);p.asm.body.wakeUp();sfx('click');U.toast('It turns the other way now')}
     else if(d.toggle||d.rocket||d.prop){p.on=!p.on;if(p.light)p.light.intensity=p.on?6:0;p.asm.body.wakeUp();sfx('click')}}
-  if(id==='free'){const o=B.driven(p);if(o){const v=!B.isFree(o);setFree(o,v);U.toast(PARTS[o.id].servo?(v?'The servo is loose. It swings freely.':'The servo holds again.'):v?'Disconnected. It spins freely.':'Connected to the seat again.')}}
+  if(id==='free'){const o=B.driven(p);if(o){const v=!B.isFree(o);setFree(o,v);U.toast(PARTS[o.id].servo?(v?'It is loose and moves freely.':'It holds again.'):v?'Disconnected. It spins freely.':'Connected to the seat again.')}}
   if(id==='whole'){B.hold(B.takeAll(p.asm));sfx('pick')}
   if(id==='pin'){U.toast(B.togglePin(p)?'Pinned down':'Unpinned');sfx('fix')}
   if(id==='paint'){if(S.upgrades.paint)U.showPaint(c=>{if(B.asms.has(p.asm)){const f=()=>B.recolor(p,c);f.asm=root(p);record(p.asm.pos,f);sfx('click')}});else U.toast('Buy the paint set on PartsBay first (Extras)')}
@@ -161,20 +171,20 @@ let vanWait=4;
 function dropBox(items){const a=B.spawn('box',7+Math.random()*2,.8,7.6+Math.random()*3);a.contents=items;U.toast('Delivery in your driveway','good')}
 function openBox(a){for(const[id,n]of a.contents)bagAdd({id},n);const p=a.pos;burst(p.x,p.y+.3,p.z,22,['#c9a97c','#b99468','#efe9da'],1,.07);S.orders.splice(S.orders.indexOf(a.contents),1);a.contents=null;S.seen.opened=1;sfx('pick');U.toast('Everything is in your bag','good');doSave()}
 // ---------- scrapyard stock
-const LOOSE=['plank','plank','plank','pallet','pallet','beam','board','sheet','sheet','pipe','pipe','girder','barrel','barrel','wheel','wheel','castor','block','block','brick','tub','fridge','trolley','toilet','cone','door','seat'];
-const HEAP=[...LOOSE,'wheel','castor','engine','servo','lamp','radio','gnome','balloon','flag','glass','prop','rocket','seat','wheel','castor','slab'];
+const LOOSE=['plank','plank','plank','pallet','pallet','beam','board','sheet','sheet','pipe','pipe','girder','barrel','barrel','wheel','wheel','castor','block','block','brick','tub','fridge','trolley','toilet','cone','door','seat','tube','tyre','tyre','hay','crate','crate','chair','ladder','sandbag','lintel','tank'];
+const HEAP=[...LOOSE,'wheel','castor','engine','servo','lamp','radio','gnome','balloon','flag','glass','prop','rocket','seat','wheel','castor','slab','spring','spring','shock','rope','rope','chain','bungee','bracket','bracket','plate','dowel','anvil','sign','flamingo','headlight','turntable','joint','bevel','diff','piston','bigwheel'];
 const pick=a=>a[Math.floor(Math.random()*a.length)];
 function restock(n,far){for(let i=0;i<n;i++){let x,z,k=0;do{x=SCRAP.x0+3+Math.random()*34;z=SCRAP.z0+3+Math.random()*28}while(k++<12&&(piles.some(p=>Math.hypot(p.pos.x-x,p.pos.z-z)<p.s+1.4)||(x>90&&x<98.5&&z<20)||x<70&&z>25||far&&Math.hypot(P.pos.x-x,P.pos.z-z)<14));
   const id=pick(LOOSE);B.spawn(id,x,.75,z,{scrap:true,q:new THREE.Quaternion().setFromAxisAngle(new V(0,1,0),Math.random()*6.28)})}}
 const stockLeft=()=>[...B.asms].filter(a=>a.scrap&&inScrap(a.group.position.x,a.group.position.z)).length;
 // ---------- saving
-function doSave(){S.builds=B.saveBuilds(a=>a.contents||(a.scrap&&inScrap(a.group.position.x,a.group.position.z)));if(B.held.bp)S.builds.push({v:2,bp:B.held.bp,p:[P.pos.x,1.2,P.pos.z],q:[0,0,0,1]});if(!B.drive.seat)S.pos=[P.pos.x,P.pos.y,P.pos.z,P.yaw];save()}
+function doSave(){S.builds=B.saveBuilds(a=>a.contents||(a.scrap&&inScrap(a.group.position.x,a.group.position.z)));if(B.held.bp)S.builds.push({v:2,bp:B.held.bp,p:[P.pos.x,1.2,P.pos.z],q:[0,0,0,1]});S.ropes=R.save();if(!B.drive.seat)S.pos=[P.pos.x,P.pos.y,P.pos.z,P.yaw];save()}
 addEventListener('visibilitychange',()=>{if(document.hidden&&started)doSave()});addEventListener('pagehide',()=>started&&doSave());
 // ---------- goals
 function goalText(){if(!S.seen.pc)return'Go into your house and use the computer in the office.';if(S.tasks<3)return`Do some "work" on the computer (${S.tasks}/3).`;if(!S.seen.order)return'Order some parts on PartsBay.';if(!S.seen.opened)return S.orders.length?'Wait for the van, then open the box in your driveway.':'Order some parts on PartsBay.';if((S.fixed||0)<5)return`Build something. Fix 5 parts together (${S.fixed||0}/5).`;if(!S.seen.scrap)return'Walk east to the scrapyard. Everything there is free.';if(!S.seen.drive)return'Put wheels, an engine and a seat on something, then sit in it.';return''}
 // ---------- icons
 function iconMaker(){const sc=new THREE.Scene();sc.environment=scene.environment;sc.environmentIntensity=.9;const l=new THREE.DirectionalLight('#fff',3);l.position.set(-2,4,3);sc.add(l,new THREE.HemisphereLight('#fff','#ccc',scene.environment?.5:1.4));const c=new THREE.PerspectiveCamera(24,1,.1,50),S1=144,rt=new THREE.WebGLRenderTarget(S1,S1,{samples:4,colorSpace:THREE.SRGBColorSpace}),buf=new Uint8Array(S1*S1*4),can=document.createElement('canvas');can.width=can.height=S1;const x=can.getContext('2d');
-  return(id,dim,color)=>{const m=partMesh(id,dim,color);sc.add(m);const b=new THREE.Box3().setFromObject(m),s=b.getBoundingSphere(new THREE.Sphere());const r=s.radius/Math.sin(.2)*.86;c.position.set(s.center.x+r*.5,s.center.y+r*.42,s.center.z+r*.76);c.lookAt(s.center);const tm=renderer.toneMapping,cc=new THREE.Color();renderer.getClearColor(cc);const ca=renderer.getClearAlpha();renderer.setClearColor(0,0);renderer.setRenderTarget(rt);renderer.clear();renderer.render(sc,c);renderer.readRenderTargetPixels(rt,0,0,S1,S1,buf);renderer.setRenderTarget(null);renderer.setClearColor(cc,ca);sc.remove(m);
+  return(id,dim,color)=>{const m=partMesh(id,dim,color);sc.add(m);const b=new THREE.Box3().setFromObject(m),s=b.getBoundingSphere(new THREE.Sphere());const z=b.getSize(new THREE.Vector3()),r=s.radius/Math.sin(.2)*(z.y>1.8*Math.max(z.x,z.z)?1.02:.86);c.position.set(s.center.x+r*.5,s.center.y+r*.42,s.center.z+r*.76);c.lookAt(s.center);const tm=renderer.toneMapping,cc=new THREE.Color();renderer.getClearColor(cc);const ca=renderer.getClearAlpha();renderer.setClearColor(0,0);renderer.setRenderTarget(rt);renderer.clear();renderer.render(sc,c);renderer.readRenderTargetPixels(rt,0,0,S1,S1,buf);renderer.setRenderTarget(null);renderer.setClearColor(cc,ca);sc.remove(m);
     const im=x.createImageData(S1,S1),g=v=>{v=v/255;v=v*1.15;v=v/(1+v*.25);return Math.min(255,255*(v<=.0031308?v*12.92:1.055*Math.pow(v,1/2.4)-.055))};for(let y=0;y<S1;y++)for(let i=0;i<S1;i++){const a=((S1-1-y)*S1+i)*4,o=(y*S1+i)*4;for(let k=0;k<3;k++)im.data[o+k]=rt.texture.colorSpace===THREE.SRGBColorSpace?Math.min(255,buf[a+k]*1.05):g(buf[a+k]);im.data[o+3]=buf[a+3]}x.putImageData(im,0,0);return can.toDataURL()}}
 // ---------- main loop
 let blend=1,idling=0,now=0,last=0,saveT=15,stockT=20,exhaust=0,hudEl,tick=0;
@@ -184,7 +194,7 @@ const STEP=1/120;let owed=0;
 function advance(dt){owed=Math.min(owed+dt,STEP*9);const n=Math.floor(owed/STEP+1e-6);for(let i=0;i<n;i++){B.markAll();P.was.copy(P.pos);moveCars(1/(n-i));step(STEP)}owed=Math.max(0,owed-n*STEP);return owed/STEP}
 function step(dt){
   world.timestep=dt;B.machines(dt,(p,d)=>{if((exhaust+=dt)>.02){exhaust=0;tmp.copy(d).normalize();burst(p.x-tmp.x*.5,p.y-tmp.y*.5,p.z-tmp.z*.5,2,['#ffb43c','#ff7a2c','#ddd'],.5,.13,.5)}});
-  if(!B.drive.seat)moveFree(dt,inp);B.stepWorld();inp.jump=false}
+  R.before(dt);if(!B.drive.seat)moveFree(dt,inp);B.stepWorld();inp.jump=false}
 function frame(ts){
   requestAnimationFrame(frame);const raw=Math.min(.1,(ts-last)/1000||.016);last=ts;let dt=raw;now+=dt;uniforms.uTime.value=now;
   const paused=U.sheetOpen();
@@ -207,7 +217,7 @@ function frame(ts){
     B.setNow(now);U.undoable(canUndo()&&!B.drive.seat);U.adjust(!!B.held.adj&&!paused,act,adjStep,B.held.adj?.from?'Put back':'Back to hand',join?.can?(/spin|motor/.test(join.mode)?'Make solid':'Make it turn'):'');if(chopCd>0)chopCd-=dt;if(hold.primary&&focus?.t==='tree'&&!B.held.bp&&chopCd<=0&&!paused){chopCd=.55;doSwing();const t=focus.tree;setTimeout(()=>{if(t.state==='falling')return;sfx('chop');if(chopTree(t,camera.position)==='fell'){S.trees++;treeFelled(t)}else if(t.hp===4)warn(t)},150)}
     U.status(ok);if(++tick%6===0){U.goal(goalText());const c=hudEl.cash.querySelector('b'),v='$'+Math.floor(S.money).toLocaleString('en-US');if(c.textContent!==v)c.textContent=v}
   }else updatePeople(dt,P.pos);
-  updateDoors(dt);updateNature(dt);updateFx(dt);B.syncAll(dt,blend);
+  updateDoors(dt);updateNature(dt);updateFx(dt);B.syncAll(dt,blend);R.sync();
   if(started)placeCamera(camera,dt,!!B.held.bp,blend);else{const a=now*.02;camera.position.set(-7.6+Math.sin(a)*.6,2,43.6);camera.lookAt(3.5+Math.sin(a)*2,1.5,33)}
   camera.updateMatrixWorld();camera.getWorldDirection(dir);right.setFromMatrixColumn(camera.matrixWorld,0);uniforms.uCam.value.copy(camera.position);
   if(started){B.aim(camera.position,dir,right,dt,P.col);focus=findFocus();if(!B.held.bp)join=null;else if(now>=joinT||!join){joinT=now+.12;join=B.preview()}const t=title();U.prompts(t[0],t[1],options(),act);
@@ -215,9 +225,9 @@ function frame(ts){
   sunFollow();measure();adapt(raw);if(dirty)resize();if(composer)composer.render(dt);else renderer.render(scene,camera);
 }
 async function boot(){
-  measure();resize();initMaterials(renderer.capabilities.getMaxAnisotropy());makeSky(renderer,scene);await initPhysics();const mask=buildWorld(scene);buildNature(scene,mask,QUAL);initFx(scene);B.initBuild(scene);buildPeople(scene);initPlayer(camera);world.step();
+  measure();resize();initMaterials(renderer.capabilities.getMaxAnisotropy());makeSky(renderer,scene);await initPhysics();const mask=buildWorld(scene);buildNature(scene,mask,QUAL);initFx(scene);B.initBuild(scene);R.initRopes(scene,id=>{bagAdd({id});U.toast(PARTS[id].name+' came off, back in your bag')});buildPeople(scene);initPlayer(camera);world.step();
   treeHooks.thud=()=>sfx('crash');treeHooks.down=(t,d)=>{for(let k=0;k<3;k++)B.spawn('log',t.x+d[0]*(1.6+k*2.1),.5,t.z+d[1]*(1.6+k*2.1),{q:new THREE.Quaternion().setFromAxisAngle(new V(0,1,0),Math.atan2(-d[1],d[0]))})};
-  if(S.builds)B.loadBuilds(S.builds);else{const y=(id,x,h,z,r=0)=>B.spawn(id,x,h,z,{q:new THREE.Quaternion().setFromAxisAngle(new V(0,1,0),r)});for(let i=0;i<5;i++)y('plank',7,.3+i*.07,37+(i%2)*.23,.06*i);y('pallet',4,.35,38,.1);y('pallet',4.05,.52,38.03,.16);y('box',9.6,.5,41,.4);y('block',4.6,.4,42.6);y('block',5.2,.4,42.4,.5);y('barrel',9.7,.7,36.3);y('wheel',3.6,.4,41.2);y('wheel',3.7,.65,41.25);y('gnome',-9.4,.35,33.5,.8);mail('Synergex HR','Welcome aboard','We are thrilled to have you.\n\nYou will be paid whether or not you do anything. If your status is green you will be paid double. We cannot explain this and ask that you do not bring it up.\n\nSynergex HR')}
+  if(S.builds){B.loadBuilds(S.builds);R.load(S.ropes)}else{const y=(id,x,h,z,r=0)=>B.spawn(id,x,h,z,{q:new THREE.Quaternion().setFromAxisAngle(new V(0,1,0),r)});for(let i=0;i<5;i++)y('plank',7,.3+i*.07,37+(i%2)*.23,.06*i);y('pallet',4,.35,38,.1);y('pallet',4.05,.52,38.03,.16);y('box',9.6,.5,41,.4);y('block',4.6,.4,42.6);y('block',5.2,.4,42.4,.5);y('barrel',9.7,.7,36.3);y('wheel',3.6,.4,41.2);y('wheel',3.7,.65,41.25);y('gnome',-9.4,.35,33.5,.8);mail('Synergex HR','Welcome aboard','We are thrilled to have you.\n\nYou will be paid whether or not you do anything. If your status is green you will be paid double. We cannot explain this and ask that you do not bring it up.\n\nSynergex HR')}
   restock(34);if(S.pos&&hadSave){teleport(S.pos[0],Math.max(.95,S.pos[1])+.1,S.pos[2]);P.yaw=S.pos[3]}else{teleport(-4.5,1,43);P.yaw=-.5}
   hudEl=U.initHud(act);U.setIconFn(iconMaker());for(const k of Object.keys(hudEl))hudEl[k].classList?.add('hide');document.getElementById('stickhome')?.classList.add('hide');
   if(QUAL.post){try{const[{EffectComposer},{N8AOPass},{OutputPass},{UnrealBloomPass},{SMAAPass}]=await Promise.all([import('three/addons/postprocessing/EffectComposer.js'),import('n8ao'),import('three/addons/postprocessing/OutputPass.js'),import('three/addons/postprocessing/UnrealBloomPass.js'),import('three/addons/postprocessing/SMAAPass.js')]);
@@ -225,7 +235,7 @@ async function boot(){
   await texReady;for(const s of S.bag)U.icon(s.id,s.dim,s.color);if(S.bag.length)emit('bag');
   startEl.querySelector('.load').remove();const b=U.$(`<button class="go">${hadSave?'Carry on':'Clock in'}</button>`,startEl);U.$(`<small>${U.isTouch?'Left thumb walks, right thumb looks. Push the stick further to run.':'WASD to walk, mouse to look, click to take and fix. Shift runs.'}</small>`,startEl);
   b.onclick=()=>{startAudio();startEl.remove();started=true;if(short)barTip();for(const k of Object.keys(hudEl))hudEl[k].classList?.remove('hide');document.getElementById('stickhome')?.classList.remove('hide');if(!U.isTouch)try{cv.requestPointerLock()?.catch?.(()=>{noLock=true})}catch(e){noLock=true}};
-  setClock(()=>now);cv.addEventListener('webglcontextlost',()=>started&&doSave());requestAnimationFrame(frame);window.game={advance,moveFree,getOut,tris:()=>interior.tris,S,B,P,npcs,act,trees,world,piles,THREE,camera,scene,renderer,keys,hold,inp,get focus(){return focus},teleport,order,treeFelled,chopTree,setRes(d){dpr=d;dirty=true},get adj(){return B.held.adj},get size(){return[W,H,short]}};document.body.dataset.ready=1;
+  setClock(()=>now);cv.addEventListener('webglcontextlost',()=>started&&doSave());requestAnimationFrame(frame);window.game={R,advance,moveFree,getOut,tris:()=>interior.tris,S,B,P,npcs,act,trees,world,piles,THREE,camera,scene,renderer,keys,hold,inp,get focus(){return focus},teleport,order,treeFelled,chopTree,setRes(d){dpr=d;dirty=true},get adj(){return B.held.adj},get size(){return[W,H,short]}};document.body.dataset.ready=1;
 }
 boot().catch(e=>{console.error(e);const l=startEl.querySelector('.load');if(l)l.outerHTML='<p>The game could not start. It needs a browser with WebGL 2. Try updating, or reload the page.</p>'});
 if('serviceWorker'in navigator&&import.meta.env.PROD&&location.protocol==='https:'&&!window.__SINGLE__)addEventListener('load',()=>navigator.serviceWorker.register('/sw.js').catch(()=>{}));

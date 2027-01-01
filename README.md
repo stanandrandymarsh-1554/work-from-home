@@ -34,6 +34,7 @@ On an iPhone, open the site in Safari, then Share, Add to Home Screen. It runs f
 | Cut, pin, carry whole, paint | C, F, V, P | Buttons |
 | Undo (up to 40 steps) | Z or Ctrl+Z | Undo |
 | Fine adjust: freeze a piece, then nudge, turn, tip or roll it | N | Adjust |
+| Take a rope, chain or bungee off the part you look at | U | Untie |
 | Drive | WASD or arrows | Arrow buttons |
 | In the seat: set up wheels, servos and the rest | C, then click a part in the picture | Controls, then tap a part in the picture |
 | In the seat: extra buttons | 1 to 4 | 1 to 4, shown once something uses them |
@@ -51,6 +52,10 @@ A piece joins whatever it touches, and the label under the dot says what will ha
 - A wheel on a pipe that sticks out of another wheel's side: rolls on its own, and has its own setting. If the other wheel lies flat, it steers with left and right.
 - A wheel lying flat or facing forwards with nothing rolling under it: spins with up and down, clockwise seen from above or from the front. It can be freed or given other arrows like any wheel.
 - On a servo's disc: turns with the servo. Aim left or right of the disc's middle to hold a long piece by its end. The first time you sit down, a servo gets two of the buttons 1 to 4. In Controls you can give it other buttons, and set how far, how fast and how hard (torque) it turns, and whether it goes back when you let go.
+- On top of a piston: moves in and out with it, on buttons, like a servo.
+- On top of a spring or shock absorber: gives under weight. On a turntable it turns freely, and on a ball joint it swings every way.
+- Gearboxes (differential, bevel, slow 3:1): put a yellow shaft end on the engine, or on a pipe the engine turns, and a pipe or wheel on the others. The differential splits the power between two wheels that may turn at different speeds. Swap direction reverses any of them.
+- Rope, chain, bungee cord: tap one spot, then another. One end has to be on a part; the other can be on a part, the ground or a wall.
 - On the engine's shaft (either end): driven. Start the engine, or sit in the seat and drive.
 
 ## Credits
