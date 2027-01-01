@@ -84,7 +84,7 @@ function findFocus(){
   return null}
 const cutOk=p=>!!PARTS[p.id].cut&&!p.asm.contents;
 const root=p=>B.rootOf(p.asm);let join=null,joinT=0;
-function joinText(){const j=join;if(!j)return['',''];const n=j.on?nameOf(j.on,j.dim):'';return j.drives?['Motor drives: '+nameOf(j.drives),'spins when the engine runs']:j.mode==='motor'?['On the motor shaft','spins when the engine runs']:j.mode==='spin'?['Turns freely on: '+n,'']:j.mode==='solid'?[(j.spins?'Spins with: ':'Fixed to: ')+n,'']:j.mode==='pin'&&j.air?['Pinned in mid-air','touching nothing']:['','']}
+function joinText(){const j=join;if(!j)return['',''];if(j.blocked)return['No room here','it would end up inside something'];const n=j.on?nameOf(j.on,j.dim):'';return j.drives?['Motor drives: '+nameOf(j.drives),'spins when the engine runs']:j.mode==='motor'?['On the motor shaft','spins when the engine runs']:j.mode==='spin'?['Turns freely on: '+n,'']:j.mode==='solid'?[(j.spins?'Spins with: ':'Fixed to: ')+n,'']:j.mode==='pin'&&j.air?['Pinned in mid-air','touching nothing']:['','']}
 function options(){ // [id,label,key,main]
   if(U.sheetOpen()||B.held.adj)return[];if(B.drive.seat){const l=[['interact','Get out','E'],['controls',ctlOpen?'Hide controls':'Controls','C']];if(ctl.some(c=>c.kind==='rocket'&&!c.free))l.push(['boost','Boost','Shift']);if(ctl.some(c=>c.kind==='prop'&&!c.free))l.push(['lift','Lift','Space']);return l}
   if(B.held.bp){const s=B.held.snap,w=PARTS[B.held.bp.parts[0].id].wheel&&B.held.bp.parts.length===1,part=B.held.hit?.part;return[['primary',s?(w&&!part?'Put down':'Fix here'):'Let go','Click',1],['adjust','Adjust','N'],...(join?.can?[['joint',/spin|motor/.test(join.mode)?'Make solid':'Make it turn','J']]:[]),['rotate','Turn','R'],['tip','Tip over','T'],['drop','Drop loose','G'],['stash','To bag','X'],['throw','Throw','Q'],...(PARTS[B.held.bp.parts[0].id].cut&&B.held.bp.parts.length===1?[['cut','Cut','C']]:[])]}
@@ -102,7 +102,7 @@ const pocket=r=>{bagAdd(r);U.toast(nameOf(r.id,r.dim)+' to bag')};
 const UNDO=new Set(['primary','drop','throw','stash','cut','slot','whole','pin','adjust']);
 function act(id,down){
   if(id==='undo'){if(down===false||U.sheetOpen())return;if(B.drive.seat)return U.toast('Get out first');rep=null;const r=undo();if(!r)return U.toast('Nothing to undo');if(r.adj&&r.adj.p.distanceTo(P.pos)<7){B.held.adj={...r.adj,from:false};B.held.snap=true}sfx('pick');U.toast('Undone');noTake=now+.4;return}
-  if(id.startsWith('adj:')){if(down===false){if(rep?.id===id)rep=null}else if(B.held.adj){B.nudge(id.slice(4),adjStep,right);sfx('click');rep={id,t:.38}}return}
+  if(id.startsWith('adj:')){if(down===false){if(rep?.id===id)rep=null}else if(B.held.adj){const r=B.nudge(id.slice(4),adjStep,right);rep={id,t:.38};if(r==='stuck'||r==='noturn'){U.toast(r==='stuck'?'Up against something':'No room to turn it');rep=null}else sfx('click')}return}
   if(id==='controls'){if(down===false||!B.drive.seat)return;ctlOpen=!ctlOpen;ctlT=0;sfx('click');return}
   if(id==='ctl:steer'){const s=B.drive.seat;s.nosteer=!s.nosteer;ctlT=0;sfx('click');return}
   if(id==='bind'){ctlEdit=ctlEdit?null:new Set();ctlT=0;sfx('click');return}
@@ -126,6 +126,7 @@ function doAct(id,down){
     if(id==='joint'){if(join?.can){H.flip=!H.flip;joinT=0;sfx('click')}return}
     if(id==='adjust'){B.adjustHeld();sfx('click');return}
     if(H.adj&&id!=='primary'&&id!=='stash')return;
+    if(H.blocked&&/^(primary|drop|throw)$/.test(id))return U.toast('No room here. Move it clear first');
     if(id==='primary'){const wasAdj=H.adj,r=B.place(true);sfx(r!=='loose'?'fix':'drop');noTake=now+.5;if(r==='air')U.toast('Not touching anything, so it is pinned in mid-air');if(r==='loose'&&wasAdj)U.toast('A wheel needs something to go on');if(r==='motor')U.toast('On the motor shaft. Start the engine to spin it.','good');if(r!=='loose'){S.fixed=(S.fixed||0)+1;burst(H.p.x,H.p.y,H.p.z,5,'#e8c98f',.5,.03)}hold.primary=0}
     if(id==='drop'){B.place(false);sfx('drop')}if(id==='throw'){const v=dir.clone().multiplyScalar(9);v.y+=2;B.place(false,v);sfx('drop')}
     if(id==='rotate')H.yaw+=Math.PI/4;if(id==='rotfine')H.yaw+=Math.PI/12;if(id==='tip'){H.pose=(H.pose+1)%4;sfx('click')}
@@ -191,7 +192,7 @@ function frame(ts){
     if((stockT-=dt)<0){stockT=25;if(stockLeft()<26)restock(2,true)}if((saveT-=dt)<0){saveT=12;doSave()}
     if(!S.seen.scrap&&inScrap(P.pos.x,P.pos.z))S.seen.scrap=1;
     if(rummage){rummage.t-=dt;if(Math.random()<dt*9){burst(rummage.p.pos.x,1,rummage.p.pos.z,3,['#8a6a4e','#777'],1.2,.07);sfx('step',1)}if(rummage.t<=0){const id=pick(HEAP);rummage.p.ready=now+18;rummage=null;bagAdd({id});sfx('pick');U.toast('Found: '+PARTS[id].name,'good')}}
-    if(rep&&B.held.adj&&(rep.t-=dt)<0){B.nudge(rep.id.slice(4),adjStep,right);rep.t=/up|down|left$|right$|away|near/.test(rep.id)?.08:.2}
+    if(rep&&B.held.adj&&(rep.t-=dt)<0){if(B.nudge(rep.id.slice(4),adjStep,right)){rep=null}else rep.t=/up|down|left$|right$|away|near/.test(rep.id)?.08:.2}
     U.driving(!!D.seat,(x,z)=>{inp.px=x;inp.pz=z});if(D.seat){if((ctlT-=dt)<0){ctlT=.3;ctl=B.controls(D.seat)}U.controls(ctlOpen&&!paused?ctl:null,act,ctlEdit,D.seat)}else{ctl=[];ctlEdit=null;U.controls(null)}
     B.setNow(now);U.undoable(canUndo()&&!B.drive.seat);U.adjust(!!B.held.adj&&!paused,act,adjStep,B.held.adj?.from?'Put back':'Back to hand',join?.can?(/spin|motor/.test(join.mode)?'Make solid':'Make it turn'):'');if(chopCd>0)chopCd-=dt;if(hold.primary&&focus?.t==='tree'&&!B.held.bp&&chopCd<=0&&!paused){chopCd=.55;doSwing();const t=focus.tree;setTimeout(()=>{if(t.state==='falling')return;sfx('chop');if(chopTree(t,camera.position)==='fell'){S.trees++;treeFelled(t)}else if(t.hp===4)warn(t)},150)}
     U.status(ok);if(++tick%6===0){U.goal(goalText());const c=hudEl.cash.querySelector('b'),v='$'+Math.floor(S.money).toLocaleString('en-US');if(c.textContent!==v)c.textContent=v}

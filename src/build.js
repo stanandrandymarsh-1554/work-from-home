@@ -1,12 +1,13 @@
 // Construction: rigid assemblies of welded parts, wheels on hinges, placement snapping, cutting, saving.
 import * as THREE from 'three';
 import {RAPIER,world,GRP} from './physics.js';
-import {PARTS,partMesh,colsOf,pointsOf,GHOST,keyOf} from './parts.js';
+import {PARTS,partMesh,colsOf,pointsOf,GHOST,NOROOM,keyOf} from './parts.js';
 const V=THREE.Vector3,Q=THREE.Quaternion,ONE=new V(1,1,1);
 export const asms=new Set(),colMap=new Map();let scene;
 let revs=1,uids=1;export const revision=()=>revs;const bump=a=>{revs++;for(;a;a=a.host?.part.asm)a.rev=revs};
 export const rootOf=a=>{while(a.host)a=a.host.part.asm;return a};export const count=a=>a.parts.length+a.wheels.reduce((n,w)=>n+count(w),0);const tree=a=>[a,...a.wheels.flatMap(tree)];
 export const initBuild=s=>{scene=s};
+const moved=new Set(); // assemblies whose shape or freedom changed since the last step
 const v3=o=>new V(o.x,o.y,o.z),q4=o=>new Q(o.x,o.y,o.z,o.w);
 const AX=new Q().setFromAxisAngle(new V(0,0,1),Math.PI/2);
 const shapeQ=c=>c.s==='c'&&c.ax==='x'?AX:new Q();
@@ -15,7 +16,7 @@ export class Asm{
   sync(force){if(!force&&(this.body.isSleeping()||this.body.isFixed())&&!this.dirty)return;this.dirty=false;const t=this.body.translation(),r=this.body.rotation();this.group.position.set(t.x,t.y,t.z);this.group.quaternion.set(r.x,r.y,r.z,r.w)}
   get pos(){return v3(this.body.translation())}get quat(){return q4(this.body.rotation())}
   get pinned(){return this.parts.some(p=>p.pinned)}
-  fix(){const f=this.pinned;if(f!==this.body.isFixed()){this.body.setBodyType(f?RAPIER.RigidBodyType.Fixed:RAPIER.RigidBodyType.Dynamic,true);if(f)this.body.setLinvel({x:0,y:0,z:0},false)}this.dirty=true}
+  fix(){const f=this.pinned;if(f!==this.body.isFixed()){this.body.setBodyType(f?RAPIER.RigidBodyType.Fixed:RAPIER.RigidBodyType.Dynamic,true);if(f)this.body.setLinvel({x:0,y:0,z:0},false);else for(const a of tree(this))moved.add(a)}this.dirty=true}
   kill(){if(!asms.has(this))return;for(const p of[...this.parts])drop(p);for(const w of[...this.wheels])loosen(w);if(this.host)unhost(this);world.removeRigidBody(this.body);scene.remove(this.group);asms.delete(this)}
 }
 function attach(asm,p,lp,lq){ // give part record p a body
@@ -23,7 +24,7 @@ function attach(asm,p,lp,lq){ // give part record p a body
     const d=(c.s==='b'?RAPIER.ColliderDesc.cuboid(...c.h):RAPIER.ColliderDesc.cylinder(c.h/2,c.r)),cp=new V(...c.p).applyQuaternion(lq).add(lp),cq=lq.clone().multiply(shapeQ(c));
     d.setTranslation(cp.x,cp.y,cp.z).setRotation(cq).setDensity(def.dens).setFriction(def.wheel?1.7:.75).setRestitution(def.bounce?.9:.08).setCollisionGroups(GRP.PART).setActiveHooks(RAPIER.ActiveHooks.FILTER_CONTACT_PAIRS);
     const col=world.createCollider(d,asm.body);colMap.set(col.handle,p);return col});
-  p.mesh??=makeMesh(p);p.mesh.position.copy(lp);p.mesh.quaternion.copy(lq);asm.group.add(p.mesh);asm.parts.push(p);asm.dirty=true;bump(asm);return p}
+  p.mesh??=makeMesh(p);p.mesh.position.copy(lp);p.mesh.quaternion.copy(lq);asm.group.add(p.mesh);asm.parts.push(p);asm.dirty=true;moved.add(asm);bump(asm);return p}
 function makeMesh(p){const m=partMesh(p.id,p.dim,p.color);if(PARTS[p.id].light){p.on??=true;const l=new THREE.PointLight('#ffe9c0',p.on?6:0,9,1.8);l.position.set(0,.03,.25);m.add(l);p.light=l}return m}
 function drop(p){for(const c of p.cols){colMap.delete(c.handle);world.removeCollider(c,true)}p.cols=[];bump(p.asm);p.asm.group.remove(p.mesh);p.asm.parts.splice(p.asm.parts.indexOf(p),1)}
 export const partPose=p=>({p:p.lp.clone().applyQuaternion(p.asm.quat).add(p.asm.pos),q:p.asm.quat.multiply(p.lq)});
@@ -36,7 +37,7 @@ function rebase(c,pos,quat){const ks=joints(c),ps=c.parts.map(p=>[p,partPose(p)]
 function hang(c,hostPart,A,X,motor=null,own=null){ // c turns on hostPart about world point A, axis X. Both bodies share an orientation so they agree on the axis.
   if(c.host)unhost(c);const h=hostPart.asm,hq=h.quat,qi=hq.clone().invert(),lp=A.clone().sub(h.pos).applyQuaternion(qi),ax=X.clone().normalize().applyQuaternion(qi);
   rebase(c,A,hq);c.body.setLinvel(h.body.linvel(),true);c.body.setAngvel({x:0,y:0,z:0},true);for(const p of c.parts)p.pinned=false;c.fix();
-  const j=world.createImpulseJoint(RAPIER.JointData.revolute(lp,{x:0,y:0,z:0},ax),h.body,c.body,true);j.setContactsEnabled(false);
+  const j=world.createImpulseJoint(RAPIER.JointData.revolute(lp,{x:0,y:0,z:0},ax),h.body,c.body,true);j.setContactsEnabled(true);moved.add(c);moved.add(h);
   c.host={part:hostPart,own:c.parts.includes(own)?own:c.parts[0],lp,ax,joint:j,motor};h.wheels.push(c);bump(h);c.sync(true)}
 function unhost(w){const h=w.host;if(!h)return;kin(w,h.part.asm);if(h.joint&&world.getImpulseJoint(h.joint.handle))world.removeImpulseJoint(h.joint,true);const a=h.part.asm,l=a.wheels,i=l.indexOf(w);if(i>=0)l.splice(i,1);bump(a);w.host=null}
 const loosen=unhost;
@@ -82,27 +83,49 @@ export function stopAdjust(){thaw();held.adj=null}
 const UP=new V(0,1,0);
 export function nudge(id,step,right){const a=held.adj;if(!a)return;const[m,deg]=STEPS[step],r=nearestAxis(a.f,right,UP)||new V(1,0,0);r.y=0;r.normalize();const f=new V().crossVectors(UP,r),t=deg*Math.PI/180;
   const mv={up:[UP,1],down:[UP,-1],right:[r,1],left:[r,-1],away:[f,1],near:[f,-1]}[id],rt={turnl:[UP,1],turnr:[UP,-1],tipa:[r,-1],tipn:[r,1],rollr:[f,1],rolll:[f,-1]}[id];
-  if(mv)a.p.addScaledVector(mv[0],mv[1]*m);if(rt)a.q.premultiply(new Q().setFromAxisAngle(rt[0],rt[1]*t)).normalize()}
+  const lim=Math.max(TOL,sunk(a.p,a.q)),free=(p,q)=>sunk(p,q)<=lim+5e-4; // a piece from an older build may start out inside something: it can come out, never further in
+  if(mv){const d=mv[0].clone().multiplyScalar(mv[1]),n=Math.ceil(m/.02),h=m/n;for(let i=0;i<n;i++){const t=a.p.clone().addScaledVector(d,h);if(!free(t,a.q)){const l=lineUp(t,a.q,d);if(l&&free(l,a.q)){a.p.copy(l);continue}
+    let lo=0,hi=h;for(let k=0;k<5;k++){const c=(lo+hi)/2;free(a.p.clone().addScaledVector(d,c),a.q)?lo=c:hi=c}a.p.addScaledVector(d,lo);return i*h+lo<m*.1?'stuck':'part'}a.p.copy(t)}}
+  if(rt){const q=new Q().setFromAxisAngle(rt[0],rt[1]*t).multiply(a.q).normalize();if(free(a.p,q))a.q.copy(q);else{const o=makeRoom(a.p,q,.2);if(!o)return'noturn';a.p.copy(o);a.q.copy(q)}}}
+// --- every piece is solid. The only things that may share space are real fits: a pipe in a hub, and whatever sits on a motor's shaft.
+const TOL=.003;
+const fits=(a,ai,b,bi)=>{const ea=PARTS[a.id].engine&&ai===1,eb=PARTS[b.id].engine&&bi===1;if(!(ea||eb)&&!(PARTS[a.id].shaft&&isW(b.id)||PARTS[b.id].shaft&&isW(a.id)))return false;
+  const ax=m=>PARTS[m.id].engine?new V(1,0,0).applyQuaternion(m.q):axisOf(m.id,m.q),x=ax(a),y=ax(b);return!!x&&!!y&&sameLine(a.p,x,b.p,y,.03)};
+const shapeOf=c=>c.s==='b'?new RAPIER.Cuboid(...c.h):new RAPIER.Cylinder(c.h/2,c.r);
+const heldAt=(P,R)=>flat(held.bp).map(r=>({id:r.id,dim:r.dim,p:new V(...r.p).applyQuaternion(R).add(P),q:R.clone().multiply(new Q(...r.q))}));
+function bumps(mine){const out=[]; // everything these parts would be inside of, with the way out
+  for(const m of mine)colsOf(m.id,m.dim).forEach((c,hi)=>{const sh=shapeOf(c),cp=new V(...c.p).applyQuaternion(m.q).add(m.p),cq=m.q.clone().multiply(shapeQ(c)),l=[];world.intersectionsWithShape(cp,cq,sh,k=>{if(k.handle!==body.h)l.push(k);return true});
+    for(const k of l){const o=colMap.get(k.handle);if(o&&fits(m,hi,wp(o),o.cols.findIndex(x=>x.handle===k.handle)))continue;const h=k.contactShape(sh,cp,cq,0);if(h&&h.distance<0)out.push({d:-h.distance,n:v3(h.normal1),o})}});return out}
+const worst=l=>l.reduce((m,x)=>x.d>m.d?x:m,{d:0});
+const sunk=(P,R)=>worst(bumps(heldAt(P,R))).d;
+function makeRoom(P,R,max=.5){const p=P.clone(),rs=heldAt(P,R),last=new V();for(let i=0;i<14;i++){const w=worst(bumps(rs));if(w.d<=TOL)return p;last.copy(w.n).multiplyScalar(w.d-TOL*.3);p.add(last);for(const r of rs)r.p.add(last);if(p.distanceTo(P)>max)return null}return null}
+function slideRoom(P,R,x,max,ok){for(let t=0;t<=max;t+=.02)for(const s of t?[1,-1]:[1]){const p=P.clone().addScaledVector(x,t*s);if(sunk(p,R)<=TOL&&ok(p))return p}return null}
+function lineUp(P,R,d){const b=held.bp;if(b.parts.length!==1||b.kids?.length)return null;const id=b.parts[0].id,x=axisOf(id,R);if(!x||Math.abs(x.dot(d))<.7)return null; // pushed along its own length, a pipe finds the hub
+  for(const{o}of contacts(id,b.parts[0].dim,P,R,.03)){const t=wp(o),y=PARTS[o.id].engine?new V(1,0,0).applyQuaternion(t.q):axisOf(o.id,t.q);if(y&&(PARTS[o.id].engine||isW(id)!==isW(o.id))&&sameLine(P,x,t.p,y,.09))return t.p.clone().addScaledVector(y,P.clone().sub(t.p).dot(y))}return null}
+export const blocked=()=>!!held.bp&&held.blocked;
 const POSES=[new Q(),new Q().setFromAxisAngle(new V(0,0,1),Math.PI/2),new Q().setFromAxisAngle(new V(1,0,0),Math.PI/2),new Q().setFromAxisAngle(new V(1,0,0),Math.PI)];
 export function cast(o,d,max,excl){const r=new RAPIER.Ray(o,d),h=world.castRayAndGetNormal(r,max,false,undefined,undefined,excl);if(!h)return null;const t=h.timeOfImpact??h.toi;return{t,p:o.clone().addScaledVector(d,t),n:v3(h.normal),col:h.collider,part:colMap.get(h.collider.handle)||null}}
 const ext=(pts,q,ax,off)=>{let a=1e9,b=-1e9;const t=new V();for(const p of pts){const d=t.copy(p).applyQuaternion(q).dot(ax)+(off||0);if(d<a)a=d;if(d>b)b=d}return[a,b]};
 const nearestAxis=(q,want,n)=>{let best=null,bd=-1;for(const a of[new V(1,0,0),new V(0,1,0),new V(0,0,1)]){a.applyQuaternion(q);a.addScaledVector(n,-a.dot(n));if(a.length()<.7)continue;a.normalize();const d=a.dot(want);if(Math.abs(d)>bd){bd=Math.abs(d);best=d<0?a.negate():a}}return best};
 export function aim(o,d,right,dt,excl){ // position the held item each frame
-  if(!held.bp)return;if(held.adj){const a=held.adj;held.p.copy(a.p);held.q.copy(a.q);held.snap=true;const k=held.fresh?1:1-Math.exp(-dt*30);held.fresh=false;held.mesh.position.lerp(a.p,k);held.mesh.quaternion.slerp(a.q,k);held.mesh.traverse(m=>{if(m.isMesh)m.material=GHOST});return}
+  if(!held.bp)return;if(held.adj){const a=held.adj;held.p.copy(a.p);held.q.copy(a.q);held.snap=true;held.blocked=sunk(a.p,a.q)>TOL*2;const k=held.fresh?1:1-Math.exp(-dt*30);held.fresh=false;held.mesh.position.lerp(a.p,k);held.mesh.quaternion.slerp(a.q,k);held.mesh.traverse(m=>{if(m.isMesh)m.material=held.blocked?NOROOM:GHOST});return}
   const hit=cast(o,d,4.8,excl);held.hit=hit;let P,R;const yawQ=new Q();
   const isWheel=PARTS[held.bp.parts[0].id].wheel&&held.bp.parts.length===1;
   if(hit&&hit.col){let n=hit.n.clone();if(n.dot(d)>0)n.negate();const tp=hit.part,tw=tp&&partPose(tp);
     let side;if(tw)side=nearestAxis(tw.q,right,n);if(!side){side=right.clone();side.addScaledVector(n,-side.dot(n));if(side.length()<.1)side.set(0,1,0).addScaledVector(n,-n.y);side.normalize();
       if(Math.abs(n.y)>.7){const a=Math.round(Math.atan2(side.z,side.x)/(Math.PI/12))*(Math.PI/12);side.set(Math.cos(a),0,Math.sin(a)).addScaledVector(n,-side.dot(n)).normalize()}else{side.y=0;side.normalize()}}
-    const sl=slide(hit,tp,tw,n);if(sl){P=sl.p;R=sl.q}else{
+    const sl=slide(hit,tp,tw,n);held.slid=!!sl;if(sl){P=sl.p;R=sl.q}else{
     const fwd=new V().crossVectors(side,n);R=new Q().setFromRotationMatrix(new THREE.Matrix4().makeBasis(side,n,fwd));
     R.multiply(yawQ.setFromAxisAngle(new V(0,1,0),held.yaw)).multiply(POSES[held.pose]);
     P=hit.p.clone();const[lo]=ext(held.pts,R,n);P.addScaledVector(n,-lo-.0+(isWheel?.03:0));
     if(tw&&!isWheel){const tpts=pointsOf(tp.id,tp.dim);for(const t of[side,fwd]){const T=ext(tpts,tw.q,t,tw.p.dot(t)),H=ext(held.pts,R,t),o0=P.dot(t);let best=.13,to=null;for(const c of[T[0]-H[0],T[1]-H[1],T[0]-H[1],T[1]-H[0],(T[0]+T[1]-H[0]-H[1])/2]){const e=Math.abs(c-o0);if(e<best){best=e;to=c}}if(to!==null)P.addScaledVector(t,to-o0)}}}
     held.snap=true;
   }else{P=o.clone().addScaledVector(d,held.dist);const f=new V().crossVectors(right,new V(0,1,0));R=new Q().setFromRotationMatrix(new THREE.Matrix4().makeBasis(right,new V(0,1,0),f)).multiply(yawQ.setFromAxisAngle(new V(0,1,0),held.yaw)).multiply(POSES[held.pose]);const lo=ext(held.pts,R,new V(0,1,0))[0];P.y=Math.max(P.y,-lo+.05);held.snap=false}
+  const sl=held.snap&&held.slid;let to;
+  if(sl){const x=axisOf(held.bp.parts[0].id,R)||new V(1,0,0).applyQuaternion(R),b=held.bp.parts[0];to=slideRoom(P,R,x,1.1,p=>contacts(b.id,b.dim,p,R,.03).some(c=>c.o===held.hit.part))}else to=makeRoom(P,R);
+  held.blocked=!to;if(to){if(held.snap&&held.hit?.part&&to.distanceTo(P)>.01){const t=heldAt(to,R).flatMap(m=>contacts(m.id,m.dim,m.p,m.q).map(c=>c.o));if(!t.includes(held.hit.part))held.hit={...held.hit,part:t[0]||null}}P=to}
   held.p.copy(P);held.q.copy(R);const k=held.fresh?1:1-Math.exp(-dt*22);held.fresh=false;held.mesh.position.lerp(P,k);held.mesh.quaternion.slerp(R,k);
-  held.mesh.traverse(m=>{if(m.isMesh)m.material=held.snap?GHOST:m.userData.m});
+  held.mesh.traverse(m=>{if(m.isMesh)m.material=held.blocked?NOROOM:held.snap?GHOST:m.userData.m});
 }
 // --- what does it touch, and so what does it join?
 const isW=id=>!!PARTS[id].wheel,axisOf=(id,q)=>PARTS[id].shaft?new V(1,0,0).applyQuaternion(q):isW(id)?new V(0,1,0).applyQuaternion(q):null;
@@ -148,7 +171,7 @@ function decide(){ // {mode:'solid'|'spin'|'motor'|'pin'|'loose', tp:part it joi
   if(r&&h.flip){if(r.mode==='solid'){const m=mine[r.me],t=partPose(r.tp),X=axisOf(m.id,m.q)&&r.axle?axisOf(m.id,m.q):axisOf(r.tp.id,t.q)||axisOf(m.id,m.q)||(hit?hit.n.clone():new V(0,1,0).applyQuaternion(R)),o=axisOf(r.tp.id,t.q)?t.p:axisOf(m.id,m.q)?m.p:hit?hit.p:m.p,at=hit?hit.p:m.p;r={...r,mode:'spin',axle:0,X,A:o.clone().addScaledVector(X,at.clone().sub(o).dot(X))}}else r={mode:'solid',tp:r.tp,me:r.me}}
   if(!r)r=spinner?{mode:'loose'}:{mode:'pin',me:hit?near(hit.p):0};r.all=all;r.mine=mine;r.air=!hit;return r}
 const isWheelOn=p=>w=>isW(w.id)&&threaded(wp(p),wp(w));
-export function preview(){if(!held.bp)return null;const r=decide();held.plan=r;return{mode:r.mode,on:r.tp?.id,dim:r.tp?.dim,spins:!!r.tp&&(!!r.tp.asm.host||r.tp.asm.parts.some(p=>isW(p.id)))||r.mode==='solid'&&!!r.axle,can:!!r.tp&&!r.drives,air:r.air,drives:r.drives?.id}}
+export function preview(){if(!held.bp)return null;const r=decide();held.plan=r;return{blocked:held.blocked,mode:r.mode,on:r.tp?.id,dim:r.tp?.dim,spins:!!r.tp&&(!!r.tp.asm.host||r.tp.asm.parts.some(p=>isW(p.id)))||r.mode==='solid'&&!!r.axle,can:!!r.tp&&!r.drives,air:r.air,drives:r.drives?.id}}
 function axleize(p){ // a pipe fixed to a frame gets a wheel: from now on it turns in its mounting
   const a=p.asm,w=partPose(p),X=axisOf(p.id,w.q),host=[...p.links].sort((m,n)=>partPose(m).p.distanceTo(w.p)-partPose(n).p.distanceTo(w.p))[0],ks=joints(a).filter(k=>k[1]===p);
   for(const k of ks)unhost(k[0]);for(const n of p.links)n.links.delete(p);p.links.clear();const lp=p.lp,lq=p.lq;drop(p);const c=new Asm(a.pos,a.quat);attach(c,p,lp,lq);const hp=partPose(host).p;hang(c,host,w.p.clone().addScaledVector(X,hp.sub(w.p).dot(X)),X,null,p);
@@ -195,18 +218,32 @@ const motor=(j,v,k)=>j.configureMotorVelocity(v,Math.max(k,1e-4));
 const pressed=(k,side=1)=>Math.max(-1,Math.min(1,(k.u||0)*Math.max(drive.f,0)+(k.d||0)*Math.max(-drive.f,0)+side*((k.l||0)*Math.max(-drive.s,0)+(k.r||0)*Math.max(drive.s,0))));
 const turnOf=a=>a.host&&(a.host.own.turn?a.host.own:a.parts.find(p=>p.turn));
 // --- a calm physics step
-// Parts of one machine never push each other: they overlap wherever a pipe runs through a hub. Pieces that have just come apart get a moment to clear each other.
+// Every part keeps its own hit box after it is joined. Parts welded into one body can't move against each other; anything that turns bumps into the rest of its machine like into everything else.
+// p.ok holds the exceptions: the two halves of a joint, pipes in hubs, and pieces an older save already had inside each other.
 let simT=0,kins=1,events;const kin=(a,b)=>{const k=a.kin&&a.kinT>simT?a.kin:b.kin&&b.kinT>simT?b.kin:kins++;a.kin=b.kin=k;a.kinT=b.kinT=simT+.7};
 export const body={h:-1}; // the player's collider: it stands on parts and nudges them, but must never squeeze them
-const hooks={filterContactPair(c1,c2){if(c1===body.h||c2===body.h)return null;const p=colMap.get(c1),q=colMap.get(c2);if(p&&q){const a=p.asm,b=q.asm;if(a===b||rootOf(a)===rootOf(b)||a.kin&&a.kin===b.kin&&a.kinT>simT)return null}return RAPIER.SolverFlags.COMPUTE_IMPULSE},filterIntersectionPair:()=>true};
+const hooks={filterContactPair(c1,c2){if(c1===body.h||c2===body.h)return null;const p=colMap.get(c1),q=colMap.get(c2);if(p&&q){const a=p.asm,b=q.asm;if(a===b||p.ok?.has(q)||a.kin&&a.kin===b.kin&&a.kinT>simT)return null}return RAPIER.SolverFlags.COMPUTE_IMPULSE},filterIntersectionPair:()=>true};
 // No single step may add much speed. A shove takes several steps, a glitch happens in one.
-const LV=4,AV=25,LMAX=80,AMAX=75;
-export function stepWorld(){simT+=world.timestep;const l=[];
+const LV=1,AV=15,LMAX=80,AMAX=75;
+const solids=p=>{const w=partPose(p);return colsOf(p.id,p.dim).map((d,i)=>({c:p.cols[i].shape,p:new V(...d.p).applyQuaternion(w.q).add(w.p),q:w.q.clone().multiply(shapeQ(d)),r:d.s==='b'?Math.hypot(...d.h):Math.hypot(d.h/2,d.r)}))};
+const gap=(A,B,near)=>{let g=1;for(const a of A)for(const b of B)if(a.p.distanceTo(b.p)<a.r+b.r+near){const h=a.c.contactShape(a.p,a.q,b.c,b.p,b.q,near);if(h&&h.distance<g)g=h.distance}return g};
+const allow=(p,q)=>{(p.ok??=new Set()).add(q);(q.ok??=new Set()).add(p)};
+const round=(p,a)=>{const w=partPose(p),x=axisOf(p.id,w.q);return!!a.host&&!!x&&sameLine(a.pos,a.host.ax.clone().applyQuaternion(a.host.part.asm.quat),w.p,x,.03)}; // spins about its own middle, so it only ever rubs
+function jammed(a){if(a.body.isFixed())return false;const ra=rootOf(a);return a.parts.some(p=>solids(p).some((s,i)=>{let bad=false;world.intersectionsWithShape(s.p,s.q,s.c,k=>{const o=colMap.get(k.handle);if(k.handle===body.h||o&&(rootOf(o.asm)===ra||fits(wp(p),i,wp(o),o.cols.findIndex(x=>x.handle===k.handle))))return true;const h=k.contactShape(s.c,s.p,s.q,0);if(h&&h.distance<-.006){bad=true;if(o)rootOf(o.asm).jam=simT+.4}return true});return bad}))}
+let sinceJam=0;
+function settle(){ // after any change: which parts of a machine belong together, and is anything stuck inside something else?
+  if(moved.size){const roots=new Set(),S=new Map(),of=p=>{let v=S.get(p);if(!v)S.set(p,v=solids(p));return v};for(const a of moved)if(asms.has(a)){roots.add(rootOf(a))}moved.clear();
+    for(const r of roots)if(tree(r).filter(jammed).length)r.jam=simT+.4;
+    for(const r of roots){const t=tree(r);for(const c of t)if(c.host){allow(c.host.part,c.host.own);if(c.host.motor)for(const p of c.parts)if(round(p,c))allow(c.host.motor,p)}
+      for(let i=0;i<t.length;i++)for(let j=i+1;j<t.length;j++)for(const p of t[i].parts)for(const q of t[j].parts){if(p.ok?.has(q))continue;const g=gap(of(p),of(q),.01);if(g<-.006||g<.01&&(round(p,t[i])||round(q,t[j])))allow(p,q)}}}
+  if((sinceJam+=world.timestep)>.1){sinceJam=0;for(const a of asms)if(a.jam&&!a.host){if(tree(a).filter(jammed).length)a.jam=simT+.4;else if(a.jam<simT)a.jam=0}}}
+export function stepWorld(){simT+=world.timestep;settle();const l=[];
   for(const a of asms){if(a.body.isFixed())continue;const v=a.body.linvel(),w=a.body.angvel();l.push([a,Math.hypot(v.x,v.y,v.z),Math.hypot(w.x,w.y,w.z)])}
-  world.step(events??=new RAPIER.EventQueue(true),hooks); // Rapier ignores hooks unless it is given an event queue
+  world.numSolverIterations=8;world.step(events??=new RAPIER.EventQueue(true),hooks); // Rapier ignores hooks unless it is given an event queue
+  const easy=new Set();for(const a of asms)if(a.jam&&!a.host)for(const t of tree(a))easy.add(t); // pieces an old save left inside each other slide apart instead of bursting
   for(const[a,v0,w0]of l){const b=a.body,v=b.linvel(),w=b.angvel(),s=Math.hypot(v.x,v.y,v.z),r=Math.hypot(w.x,w.y,w.z);
     if(!Number.isFinite(s+r)||!Number.isFinite(b.translation().y)){b.setTranslation(a.group.position,true);b.setRotation(a.group.quaternion,true);b.setLinvel({x:0,y:0,z:0},true);b.setAngvel({x:0,y:0,z:0},true);continue}
-    const m=Math.min(LMAX,v0*1.1+LV),n=Math.min(AMAX,w0*1.2+AV);if(s>m){const k=m/s;b.setLinvel({x:v.x*k,y:v.y*k,z:v.z*k},true)}if(r>n){const k=n/r;b.setAngvel({x:w.x*k,y:w.y*k,z:w.z*k},true)}}}
+    const slow=easy.has(a),m=slow?Math.max(1.2,v0*.97):Math.min(LMAX,v0*1.1+LV),n=slow?Math.max(2,w0*.97):Math.min(AMAX,w0*1.2+AV);if(s>m){const k=m/s;b.setLinvel({x:v.x*k,y:v.y*k,z:v.z*k},true)}if(r>n){const k=n/r;b.setAngvel({x:w.x*k,y:w.y*k,z:w.z*k},true)}}}
 export function machines(dt,onRocket){
   const sr=drive.seat&&rootOf(drive.seat.asm);let q,f,u,ax;if(sr){q=partPose(drive.seat).q;f=new V(0,0,-1).applyQuaternion(q);u=U.set(0,1,0).applyQuaternion(q);ax=new V().crossVectors(u,f);sr.wasDriven=true;sr.driven=clock}
   let ground=0,eng=0;if(sr)eng=tree(sr).reduce((n,a)=>n+a.parts.filter(p=>PARTS[p.id].engine).length,0);
