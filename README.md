@@ -35,8 +35,8 @@ On an iPhone, open the site in Safari, then Share, Add to Home Screen. It runs f
 | Undo (up to 40 steps) | Z or Ctrl+Z | Undo |
 | Fine adjust: freeze a piece, then nudge, turn, tip or roll it | N | Adjust |
 | Drive | WASD or arrows | Arrow buttons |
-| In the seat: choose what it controls | C, then 1 to 9 | Controls |
-| In the seat: change what the arrows do | C, then B: pick with 1 to 9, press an arrow to change it, X for normal | Controls, Change buttons |
+| In the seat: set up wheels, servos and the rest | C, then click a part in the picture | Controls, then tap a part in the picture |
+| In the seat: extra buttons | 1 to 4 | 1 to 4, shown once something uses them |
 | Free or connect the wheel you look at | L | Spin freely, Connect drive |
 | Joint: solid or turning | J | Make it turn, Make solid |
 | Bag, map, menu | B, M, O | Top right |
@@ -50,6 +50,7 @@ A piece joins whatever it touches, and the label under the dot says what will ha
 - A wheel on anything else, or a frame on top of an axle: turns freely.
 - A wheel on a pipe that sticks out of another wheel's side: rolls on its own, and has its own setting. If the other wheel lies flat, it steers with left and right.
 - A wheel lying flat or facing forwards with nothing rolling under it: spins with up and down, clockwise seen from above or from the front. It can be freed or given other arrows like any wheel.
+- On a servo's disc: turns with the servo. Aim left or right of the disc's middle to hold a long piece by its end. The first time you sit down, a servo gets two of the buttons 1 to 4. In Controls you can give it other buttons, and set how far and how fast it turns and whether it goes back when you let go.
 - On the engine's shaft (either end): driven. Start the engine, or sit in the seat and drive.
 
 ## Credits

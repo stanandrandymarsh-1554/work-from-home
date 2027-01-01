@@ -46,17 +46,16 @@ function adapt(raw){fpsT+=raw;fpsN++;if(fpsT<1.6)return;const f=fpsN/fpsT;fpsT=f
   if(f<43&&dpr>.75){good=0;trial={from:dpr,f};set(Math.max(.75,dpr*.82))}else if(f>57&&dpr<mx-.03){if(++good>=4){good=0;trial={from:dpr,f,up:1};set(Math.min(mx,dpr*1.12))}}else good=0}
 
 // ---------- input
-const keys={},inp={mx:0,mz:0,run:false,jump:false,jumpHeld:false},hold={primary:0};let started=false,stick=null,look=null;
+const keys={},inp={x:[0,0,0,0,0],mx:0,mz:0,run:false,jump:false,jumpHeld:false},hold={primary:0};let started=false,stick=null,look=null;
 const locked=()=>document.pointerLockElement===cv;
 const turn=(dx,dy,k)=>{const s=S.opts.sens*k;P.yaw-=dx*s;P.pitch=Math.max(-1.5,Math.min(1.5,P.pitch-dy*s))};
 const ADJK={KeyR:'adj:up',KeyF:'adj:down',ArrowLeft:'adj:left',ArrowRight:'adj:right',ArrowUp:'adj:away',ArrowDown:'adj:near',KeyQ:'adj:turnl',KeyE:'adj:turnr',KeyT:'adj:tipa',KeyG:'adj:tipn',KeyZ:'adj:rolll',KeyC:'adj:rollr',KeyX:'step',KeyN:'unadjust',KeyJ:'joint',Enter:'primary'};let rep=null,adjStep=1,noTake=0;
-addEventListener('keydown',e=>{if(!started)return;if(e.code==='Escape'||e.code==='Tab'&&U.sheetOpen()){if(U.sheetOpen()){U.closeSheet();e.preventDefault()}return}if(U.sheetOpen())return;if(['Space','Tab','ArrowUp','ArrowDown'].includes(e.code))e.preventDefault();if(e.repeat)return;if((e.ctrlKey||e.metaKey)&&e.code==='KeyZ'){e.preventDefault();return act('undo',true)}
-  if(B.drive.seat){if(e.code==='KeyC')return act('controls',true);if(ctlOpen&&e.code==='KeyB')return act('bind',true);if(ctlOpen&&ctlEdit){const k={ArrowUp:'u',ArrowDown:'d',ArrowLeft:'l',ArrowRight:'r'}[e.code];if(k)return act('bind:'+k,true);if(e.code==='KeyX')return act('bind:reset',true)}
-    if(ctlOpen&&/^Digit[1-9]$/.test(e.code))return act('ctl:'+(+e.code[5]-1),true)}
+addEventListener('keydown',e=>{if(!started)return;if(e.code==='Escape'||e.code==='Tab'&&U.sheetOpen()){if(U.sheetOpen()){U.closeSheet();e.preventDefault()}return}if(U.sheetOpen()||ctlOpen&&B.drive.seat&&e.code==='Tab')return;if(['Space','Tab','ArrowUp','ArrowDown'].includes(e.code))e.preventDefault();if(e.repeat)return;if((e.ctrlKey||e.metaKey)&&e.code==='KeyZ'){e.preventDefault();return act('undo',true)}
+  if(B.drive.seat){if(e.code==='KeyC')return act('controls',true);if(/^Digit[1-4]$/.test(e.code)){keys[e.code]=1;return}}
   if(B.held.adj){const a=ADJK[e.code];if(a){e.preventDefault();return act(a,true)}}keys[e.code]=1;
   const m={KeyE:'interact',KeyR:e.shiftKey?'rotfine':'rotate',KeyT:'tip',KeyG:'drop',KeyQ:'throw',KeyX:'stash',KeyC:'cut',KeyF:'pin',KeyV:'whole',KeyP:'paint',KeyB:'bag',Tab:'bag',KeyM:'map',KeyO:'menu',KeyN:'adjust',KeyJ:'joint',KeyL:'free',KeyZ:'undo'}[e.code];if(m)act(m,true);else if(/^Digit[1-7]$/.test(e.code))act('slot',+e.code[5]-1)});
 addEventListener('keyup',e=>{keys[e.code]=0;if(ADJK[e.code]===rep?.id)rep=null});addEventListener('blur',()=>{for(const k in keys)keys[k]=0;hold.primary=0});
-cv.addEventListener('pointerdown',e=>{if(!started)return;if(e.pointerType==='mouse'){if(!locked()&&!look){try{const r=cv.requestPointerLock?.();r?.catch?.(()=>{noLock=true})}catch(_){noLock=true}if(noLock){look={id:e.pointerId,x:e.clientX,y:e.clientY,moved:0}}else return}if(locked()){if(e.button===0)act('primary',true);if(e.button===2)act(B.held.adj?'unadjust':'drop',true)}return}
+cv.addEventListener('pointerdown',e=>{if(!started)return;if(e.pointerType==='mouse'){if(ctlOpen&&B.drive.seat){look={id:e.pointerId,x:e.clientX,y:e.clientY,moved:9};cv.setPointerCapture(e.pointerId);return}if(!locked()&&!look){try{const r=cv.requestPointerLock?.();r?.catch?.(()=>{noLock=true})}catch(_){noLock=true}if(noLock){look={id:e.pointerId,x:e.clientX,y:e.clientY,moved:0}}else return}if(locked()){if(e.button===0)act('primary',true);if(e.button===2)act(B.held.adj?'unadjust':'drop',true)}return}
   if(e.clientX<innerWidth*.45&&!stick&&!B.drive.seat){const el=U.$('<div id="stick"><i></i></div>');el.style.left=e.clientX+'px';el.style.top=e.clientY+'px';stick={id:e.pointerId,x:e.clientX,y:e.clientY,el}}else if(!look)look={id:e.pointerId,x:e.clientX,y:e.clientY,moved:0};cv.setPointerCapture(e.pointerId)});
 let noLock=false;document.addEventListener('pointerlockerror',()=>{noLock=true});
 addEventListener('pointermove',e=>{if(e.pointerType==='mouse'&&locked()){if(!U.sheetOpen())turn(e.movementX,e.movementY,.0021);return}
@@ -68,7 +67,17 @@ cv.addEventListener('wheel',e=>{e.preventDefault();if(B.held.adj)act(e.deltaY<0?
 U.hooks(()=>{document.exitPointerLock?.();for(const k in keys)keys[k]=0},()=>{if(started&&!U.isTouch&&!noLock)try{cv.requestPointerLock()?.catch?.(()=>{})}catch(e){}});
 
 // ---------- what you are looking at
-let ctl=[],ctlOpen=false,ctlT=0,ctlEdit=null;
+let plan=null,extra=[],ctl=[],ctlOpen=false,ctlT=0;const ctlPick=new Set();
+// the controls panel. Everything here acts on whatever is picked in its picture.
+function setControl([what,a,b]){const seat=B.drive.seat,l=ctl.filter(c=>ctlPick.has(c.p)&&B.asms.has(c.p.asm)),flash=c=>{const w=B.partPose(c.p).p;burst(w.x,w.y,w.z,12,'#7be086',1,.06)};ctlT=0;sfx('click');
+  if(what==='sv'){for(const c of l)if(c.p.sv)B.setServo(c.p,a,+b);return}
+  if(what==='bind'){const w=l.filter(c=>c.kind!=='engine');if(a==='reset'){for(const c of w)B.unbind(c,seat);return U.toast('Back to the normal buttons')}
+    const mv=U.moves(w)[b],on=w.every((c,j)=>U.bound(c,a)===mv.v[j]),was=seat.nosteer;w.forEach((c,j)=>{if(U.bound(c,a)!==(on?0:mv.v[j]))B.bind(c,a,on?0:mv.v[j],seat)});if(seat.nosteer&&!was)U.toast('Car steering is off, so left and right only do what you pick');return}
+  if(a==='none'){ctlPick.clear();return}if(a==='many'){ctlPick.many=!ctlPick.many;if(!ctlPick.many)ctlPick.clear();return}
+  if(a==='all'){ctlPick.clear();ctlPick.many=true;for(const c of ctl)if(c.kind==='wheel'){ctlPick.add(c.p);flash(c)}return}
+  if(a==='steer'){seat.nosteer=b==='1';return}if(a==='free'){for(const c of l)if(c.kind!=='engine'&&!!c.free!==(b==='1'))setFree(c.p,b==='1');return}
+  if(a==='run'){for(const c of l)if(c.kind==='engine'){c.p.on=b==='1';c.p.asm.body.wakeUp()}return}
+  const c=ctl[+a];if(!c)return;const had=ctlPick.has(c.p);if(!ctlPick.many)ctlPick.clear();had?ctlPick.delete(c.p):(ctlPick.add(c.p),flash(c))}
 function setFree(p,v){if(B.driven(p))B.setFree(p,v);else p.free=v;const w=B.partPose(p).p;p.asm.body.wakeUp();burst(w.x,w.y,w.z,10,v?'#e8eceb':'#7be086',.9,.05);sfx('click')}
 let focus=null,chopCd=0,rummage=null;const dir=new V(),right=new V(),tmp=new V();
 const inCone=(p,r,c)=>{tmp.copy(p).sub(camera.position);const d=tmp.length();return d<r&&(d<.5||tmp.dot(dir)/d>c)};
@@ -84,15 +93,15 @@ function findFocus(){
   return null}
 const cutOk=p=>!!PARTS[p.id].cut&&!p.asm.contents;
 const root=p=>B.rootOf(p.asm);let join=null,joinT=0;
-function joinText(){const j=join;if(!j)return['',''];if(j.blocked)return['No room here','it would end up inside something'];const n=j.on?nameOf(j.on,j.dim):'';return j.drives?['Motor drives: '+nameOf(j.drives),'spins when the engine runs']:j.mode==='motor'?['On the motor shaft','spins when the engine runs']:j.mode==='spin'?['Turns freely on: '+n,'']:j.mode==='solid'?[(j.spins?'Spins with: ':'Fixed to: ')+n,'']:j.mode==='pin'&&j.air?['Pinned in mid-air','touching nothing']:['','']}
+function joinText(){const j=join;if(!j)return['',''];if(j.blocked)return['No room here','it would end up inside something'];const n=j.on?nameOf(j.on,j.dim):'';return j.servo?['Turns with the servo','set its buttons from the driver seat']:j.drives?['Motor drives: '+nameOf(j.drives),'spins when the engine runs']:j.mode==='motor'?['On the motor shaft','spins when the engine runs']:j.mode==='spin'?['Turns freely on: '+n,'']:j.mode==='solid'?[(j.spins?'Spins with: ':'Fixed to: ')+n,'']:j.mode==='pin'&&j.air?['Pinned in mid-air','touching nothing']:['','']}
 function options(){ // [id,label,key,main]
-  if(U.sheetOpen()||B.held.adj)return[];if(B.drive.seat){const l=[['interact','Get out','E'],['controls',ctlOpen?'Hide controls':'Controls','C']];if(ctl.some(c=>c.kind==='rocket'&&!c.free))l.push(['boost','Boost','Shift']);if(ctl.some(c=>c.kind==='prop'&&!c.free))l.push(['lift','Lift','Space']);return l}
+  if(U.sheetOpen()||B.held.adj)return[];if(B.drive.seat){const l=[['interact','Get out','E'],['controls',ctlOpen?'Close':'Controls','C']];if(ctl.some(c=>c.kind==='rocket'&&!c.free))l.push(['boost','Boost','Shift']);if(ctl.some(c=>c.kind==='prop'&&!c.free))l.push(['lift','Lift','Space']);if(!U.isTouch){const x=B.extras(B.drive.seat);if(x.length)l.push(['','Your buttons',x.join(' ')])}return l}
   if(B.held.bp){const s=B.held.snap,w=PARTS[B.held.bp.parts[0].id].wheel&&B.held.bp.parts.length===1,part=B.held.hit?.part;return[['primary',s?(w&&!part?'Put down':'Fix here'):'Let go','Click',1],['adjust','Adjust','N'],...(join?.can?[['joint',/spin|motor/.test(join.mode)?'Make solid':'Make it turn','J']]:[]),['rotate','Turn','R'],['tip','Tip over','T'],['drop','Drop loose','G'],['stash','To bag','X'],['throw','Throw','Q'],...(PARTS[B.held.bp.parts[0].id].cut&&B.held.bp.parts.length===1?[['cut','Cut','C']]:[])]}
   const j=['jump','Jump','Space'],f=focus;if(!f)return U.isTouch?[j]:[];
   if(f.t==='npc')return[['interact','Say hi','E',1],j];if(f.t==='pc')return[['interact','Sit down','E',1]];if(f.t==='int')return[['interact',f.i.label(),'E',1],j];
   if(f.t==='pile')return f.p.ready>now?[j]:[['interact','Rummage','E',1],j];if(f.t==='tree')return[['primary','Chop','Click',1],j];
   if(f.t==='part'){const p=f.p,d=PARTS[p.id],a=root(p);if(p.asm.contents)return[['interact','Open','E',1],j];const l=[];if(d.seat)l.push(['interact','Sit','E',1],['primary','Take','Click']);else{l.push(['primary','Take','Click',1]);if(d.toggle||d.rocket||d.prop)l.push(['interact',d.engine?(p.on?'Stop engine':'Start engine'):p.on?'Switch off':'Switch on','E'])}
-    l.push(['adjust','Adjust','N']);{const o=B.driven(p);if(o)l.push(['free',B.isFree(o)?(B.steers(o)?'Connect steering':'Connect drive'):(B.steers(o)?'Swivel freely':'Spin freely'),'L'])}if(B.count(a)>1)l.push(['whole','Carry whole','V']);l.push(['pin',a.pinned?'Unpin':'Pin down','F']);if(cutOk(p))l.push(['cut',PARTS[p.id].cut===3?'Saw planks':'Cut in half','C']);l.push(['paint','Paint','P'],j);return l}
+    l.push(['adjust','Adjust','N']);{const o=B.driven(p);if(o)l.push(['free',PARTS[o.id].servo?(B.isFree(o)?'Connect servo':'Let servo loose'):B.isFree(o)?(B.steers(o)?'Connect steering':'Connect drive'):(B.steers(o)?'Swivel freely':'Spin freely'),'L'])}if(B.count(a)>1)l.push(['whole','Carry whole','V']);l.push(['pin',a.pinned?'Unpin':'Pin down','F']);if(cutOk(p))l.push(['cut',PARTS[p.id].cut===3?'Saw planks':'Cut in half','C']);l.push(['paint','Paint','P'],j);return l}
   return[j]}
 function title(){const f=focus;if(U.sheetOpen())return['',''];if(B.held.bp)return joinText();if(!f||f.t==='drive')return['',''];
   if(f.t==='npc')return[f.n.name,'neighbour'];if(f.t==='pc')return['Your computer','work, parts, mail'];if(f.t==='int')return[f.i.label(),''];if(f.t==='pile')return['Scrap heap',f.p.ready>now?'picked clean for now':'who knows what is in there'];
@@ -103,15 +112,8 @@ const UNDO=new Set(['primary','drop','throw','stash','cut','slot','whole','pin',
 function act(id,down){
   if(id==='undo'){if(down===false||U.sheetOpen())return;if(B.drive.seat)return U.toast('Get out first');rep=null;const r=undo();if(!r)return U.toast('Nothing to undo');if(r.adj&&r.adj.p.distanceTo(P.pos)<7){B.held.adj={...r.adj,from:false};B.held.snap=true}sfx('pick');U.toast('Undone');noTake=now+.4;return}
   if(id.startsWith('adj:')){if(down===false){if(rep?.id===id)rep=null}else if(B.held.adj){const r=B.nudge(id.slice(4),adjStep,right);rep={id,t:.38};if(r==='stuck'||r==='noturn'){U.toast(r==='stuck'?'Up against something':'No room to turn it');rep=null}else sfx('click')}return}
-  if(id==='controls'){if(down===false||!B.drive.seat)return;ctlOpen=!ctlOpen;ctlT=0;sfx('click');return}
-  if(id==='ctl:steer'){const s=B.drive.seat;s.nosteer=!s.nosteer;ctlT=0;sfx('click');return}
-  if(id==='bind'){ctlEdit=ctlEdit?null:new Set();ctlT=0;sfx('click');return}
-  if(id.startsWith('bind:')&&ctlEdit){const seat=B.drive.seat,l=ctl.filter(c=>ctlEdit.has(c.p)),k=id.slice(5);if(!l.length)return U.toast('Pick a wheel or part first');sfx('click');ctlT=0;
-    if(k==='reset'){for(const c of l)B.unbind(c,seat);return U.toast('Back to the normal buttons')}
-    const o=U.bindOptions(l),i=o.findIndex(x=>l.every((c,j)=>x.v[j]===U.bound(c,k))),n=o[(i+1)%o.length],was=seat.nosteer;l.forEach((c,j)=>B.bind(c,k,n.v[j],seat));if(seat.nosteer&&!was)U.toast('Car steering is off, so the arrows only do what you pick');return}
-  if(id.startsWith('ctl:')&&ctlEdit&&id!=='ctl:all'){const c=ctl[+id.slice(4)];if(!c||c.kind==='engine')return;ctlEdit.has(c.p)?ctlEdit.delete(c.p):ctlEdit.add(c.p);const w=B.partPose(c.p).p;burst(w.x,w.y,w.z,12,'#7be086',1,.06);ctlT=0;sfx('click');return}
-  if(id==='ctl:all'){const w=ctl.filter(c=>c.kind==='wheel'),v=w.some(c=>!c.free);for(const c of w)setFree(c.p,v);ctlT=0;return}
-  if(id.startsWith('ctl:')){const c=ctl[+id.slice(4)];if(!c||down===false||!B.asms.has(c.p.asm))return;if(c.kind==='engine'){c.p.on=!c.p.on;c.p.asm.body.wakeUp();sfx('click')}else setFree(c.p,!c.free);ctlT=0;return}
+  if(id==='controls'){if(down===false||!B.drive.seat)return;ctlOpen=!ctlOpen;ctlT=0;sfx('click');if(!U.isTouch){if(ctlOpen)document.exitPointerLock?.();else if(!noLock)try{cv.requestPointerLock()?.catch?.(()=>{})}catch(e){}}return}
+  if(/^(ctl|bind|sv):/.test(id)){if(down!==false&&B.drive.seat)setControl(id.split(':'));return}
   if(id==='step'){adjStep=(adjStep+1)%3;sfx('click');return}
   if(id==='unadjust'){if(!B.held.adj)return;rep=null;if(B.held.adj.from){undo();U.toast('Put back')}else B.stopAdjust();noTake=now+.4;return}
   if(down!==false&&UNDO.has(id)&&!U.sheetOpen()&&!B.drive.seat){const p=focus?.t==='part'?focus.p:null;if(!p?.asm.contents&&(B.held.bp||p||id==='slot')){const f=()=>doAct(id,down);if(p)f.asm=root(p);record(B.held.bp?B.held.p:p?p.asm.pos:P.pos,f);return}}
@@ -127,7 +129,7 @@ function doAct(id,down){
     if(id==='adjust'){B.adjustHeld();sfx('click');return}
     if(H.adj&&id!=='primary'&&id!=='stash')return;
     if(H.blocked&&/^(primary|drop|throw)$/.test(id))return U.toast('No room here. Move it clear first');
-    if(id==='primary'){const wasAdj=H.adj,r=B.place(true);sfx(r!=='loose'?'fix':'drop');noTake=now+.5;if(r==='air')U.toast('Not touching anything, so it is pinned in mid-air');if(r==='loose'&&wasAdj)U.toast('A wheel needs something to go on');if(r==='motor')U.toast('On the motor shaft. Start the engine to spin it.','good');if(r!=='loose'){S.fixed=(S.fixed||0)+1;burst(H.p.x,H.p.y,H.p.z,5,'#e8c98f',.5,.03)}hold.primary=0}
+    if(id==='primary'){const wasAdj=H.adj,r=B.place(true);sfx(r!=='loose'?'fix':'drop');noTake=now+.5;if(r==='air')U.toast('Not touching anything, so it is pinned in mid-air');if(r==='loose'&&wasAdj)U.toast('A wheel needs something to go on');if(r==='motor')U.toast('On the motor shaft. Start the engine to spin it.','good');if(r==='servo')U.toast('On the servo. Sit in the seat to move it.','good');if(r!=='loose'){S.fixed=(S.fixed||0)+1;burst(H.p.x,H.p.y,H.p.z,5,'#e8c98f',.5,.03)}hold.primary=0}
     if(id==='drop'){B.place(false);sfx('drop')}if(id==='throw'){const v=dir.clone().multiplyScalar(9);v.y+=2;B.place(false,v);sfx('drop')}
     if(id==='rotate')H.yaw+=Math.PI/4;if(id==='rotfine')H.yaw+=Math.PI/12;if(id==='tip'){H.pose=(H.pose+1)%4;sfx('click')}
     if(id==='stash')stash();if(id==='cut'){const c=B.cutRecord(H.bp.parts[0]);if(c){sfx('saw');burst(H.p.x,H.p.y,H.p.z,14,'#dcb888',.6,.03);B.letGo();c.slice(1).forEach(r=>bagAdd(r));B.holdPart(c[0]);U.toast('Cut. The rest is in your bag.')}else U.toast('That is as short as it goes')}
@@ -139,9 +141,9 @@ function doAct(id,down){
   if(p.asm.contents){if(id==='interact'||id==='primary')openBox(p.asm);return}
   if(id==='adjust'){B.adjustPart(p);sfx('pick');return}
   if(id==='primary'){if(now<noTake)return;B.holdPart(B.take(p));sfx('pick');hold.primary=0}
-  if(id==='interact'){if(d.seat){B.drive.seat=p;P.yaw=0;P.pitch=0;const a=p.asm;if(a.pinned&&a.wheels.some(w=>w.parts.some(x=>PARTS[x.id].wheel))){a.parts.forEach(x=>x.pinned=false);a.fix()}P.col.setEnabled(false);sfx('door');S.seen.drive=1;ctlT=0;if(stick){stick.el.remove();stick=null}inp.sx=inp.sz=0}
+  if(id==='interact'){if(d.seat){B.drive.seat=p;P.yaw=0;P.pitch=0;const a=p.asm;if(a.pinned&&a.wheels.some(w=>w.parts.some(x=>PARTS[x.id].wheel))){a.parts.forEach(x=>x.pinned=false);a.fix()}P.col.setEnabled(false);sfx('door');S.seen.drive=1;ctlT=0;{const n=B.setupServos(p);if(n)U.toast(n>1?'Your servos are on buttons 1 to 4. Change that in Controls.':'Your servo is on two of the buttons 1 to 4. Change that in Controls.','good')}if(stick){stick.el.remove();stick=null}inp.sx=inp.sz=0}
     else if(d.toggle||d.rocket||d.prop){p.on=!p.on;if(p.light)p.light.intensity=p.on?6:0;p.asm.body.wakeUp();sfx('click')}}
-  if(id==='free'){const o=B.driven(p);if(o){const v=!B.isFree(o);setFree(o,v);U.toast(v?'Disconnected. It spins freely.':'Connected to the seat again.')}}
+  if(id==='free'){const o=B.driven(p);if(o){const v=!B.isFree(o);setFree(o,v);U.toast(PARTS[o.id].servo?(v?'The servo is loose. It swings freely.':'The servo holds again.'):v?'Disconnected. It spins freely.':'Connected to the seat again.')}}
   if(id==='whole'){B.hold(B.takeAll(p.asm));sfx('pick')}
   if(id==='pin'){U.toast(B.togglePin(p)?'Pinned down':'Unpinned');sfx('fix')}
   if(id==='paint'){if(S.upgrades.paint)U.showPaint(c=>{if(B.asms.has(p.asm)){const f=()=>B.recolor(p,c);f.asm=root(p);record(p.asm.pos,f);sfx('click')}});else U.toast('Buy the paint set on PartsBay first (Extras)')}
@@ -156,7 +158,7 @@ function dropBox(items){const a=B.spawn('box',7+Math.random()*2,.8,7.6+Math.rand
 function openBox(a){for(const[id,n]of a.contents)bagAdd({id},n);const p=a.pos;burst(p.x,p.y+.3,p.z,22,['#c9a97c','#b99468','#efe9da'],1,.07);S.orders.splice(S.orders.indexOf(a.contents),1);a.contents=null;S.seen.opened=1;sfx('pick');U.toast('Everything is in your bag','good');doSave()}
 // ---------- scrapyard stock
 const LOOSE=['plank','plank','plank','pallet','pallet','beam','board','sheet','sheet','pipe','pipe','girder','barrel','barrel','wheel','wheel','castor','block','block','brick','tub','fridge','trolley','toilet','cone','door','seat'];
-const HEAP=[...LOOSE,'wheel','castor','engine','lamp','radio','gnome','balloon','flag','glass','prop','rocket','seat','wheel','castor','slab'];
+const HEAP=[...LOOSE,'wheel','castor','engine','servo','lamp','radio','gnome','balloon','flag','glass','prop','rocket','seat','wheel','castor','slab'];
 const pick=a=>a[Math.floor(Math.random()*a.length)];
 function restock(n,far){for(let i=0;i<n;i++){let x,z,k=0;do{x=SCRAP.x0+3+Math.random()*34;z=SCRAP.z0+3+Math.random()*28}while(k++<12&&(piles.some(p=>Math.hypot(p.pos.x-x,p.pos.z-z)<p.s+1.4)||(x>90&&x<98.5&&z<20)||x<70&&z>25||far&&Math.hypot(P.pos.x-x,P.pos.z-z)<14));
   const id=pick(LOOSE);B.spawn(id,x,.75,z,{scrap:true,q:new THREE.Quaternion().setFromAxisAngle(new V(0,1,0),Math.random()*6.28)})}}
@@ -184,7 +186,7 @@ function frame(ts){
   const paused=U.sheetOpen();
   if(started){
     const kx=(keys.KeyD||keys.ArrowRight?1:0)-(keys.KeyA||keys.ArrowLeft?1:0),kz=(keys.KeyW||keys.ArrowUp?1:0)-(keys.KeyS||keys.ArrowDown?1:0);let x=kx+(inp.sx||0)+(B.drive.seat&&inp.px||0),z=kz+(inp.sz||0)+(B.drive.seat&&inp.pz||0);const l=Math.hypot(x,z);if(B.drive.seat){x=Math.max(-1,Math.min(1,x));z=Math.max(-1,Math.min(1,z))}else if(l>1){x/=l;z/=l}if(paused)x=z=0;inp.mx=x;inp.mz=z;inp.run=!!(keys.ShiftLeft||inp.srun);inp.jumpHeld=!!(keys.Space||inp.jumpBtn);inp.jump=!paused&&!!(inp.jump||keys.Space||inp.jumpTap);inp.jumpTap=false;
-    const D=B.drive;if(D.seat&&!B.asms.has(D.seat.asm))D.seat=null;D.f=D.seat?z:0;D.s=D.seat?x:0;D.boost=!!(keys.ShiftLeft||inp.boost);D.up=!!(keys.Space||inp.lift);
+    const D=B.drive;if(D.seat&&!B.asms.has(D.seat.asm))D.seat=null;D.f=D.seat?z:0;D.s=D.seat?x:0;D.boost=!!(keys.ShiftLeft||inp.boost);D.up=!!(keys.Space||inp.lift);for(let i=1;i<5;i++)D.x[i]=D.seat&&!paused&&(keys['Digit'+i]||inp.x[i])?1:0;
     blend=advance(dt);
     if(D.seat){const w=B.partPose(D.seat);P.pos.copy(w.p);const v=D.seat.asm.body.linvel(),sp=Math.hypot(v.x,v.z);engine(D.seat.asm.parts.some(p=>PARTS[p.id].engine),Math.min(1.4,sp/9+Math.abs(D.f)*.3));if(new V(0,1,0).applyQuaternion(w.q).y<-.2&&sp<1&&(tick%60===0))U.toast('Upside down. Get out and flip it.')}
     let roc=false,rad=0;for(const a of B.asms)for(const p of a.parts){const d=PARTS[p.id];if(d.rocket&&p.run)roc=true;if(d.radio&&p.on)rad=Math.max(rad,1-a.group.position.distanceTo(camera.position)/22)}rocketNoise(roc);if(!D.seat){let e=0;for(const a of B.asms)for(const p of a.parts)if(PARTS[p.id].engine&&p.on&&a.group.position.distanceTo(camera.position)<14)e=1;if(e||idling)engine(!!e,.22);idling=e}radioTick(rad);
@@ -197,7 +199,7 @@ function frame(ts){
     if(!S.seen.scrap&&inScrap(P.pos.x,P.pos.z))S.seen.scrap=1;
     if(rummage){rummage.t-=dt;if(Math.random()<dt*9){burst(rummage.p.pos.x,1,rummage.p.pos.z,3,['#8a6a4e','#777'],1.2,.07);sfx('step',1)}if(rummage.t<=0){const id=pick(HEAP);rummage.p.ready=now+18;rummage=null;bagAdd({id});sfx('pick');U.toast('Found: '+PARTS[id].name,'good')}}
     if(rep&&B.held.adj&&(rep.t-=dt)<0){if(B.nudge(rep.id.slice(4),adjStep,right)){rep=null}else rep.t=/up|down|left$|right$|away|near/.test(rep.id)?.08:.2}
-    U.driving(!!D.seat,(x,z)=>{inp.px=x;inp.pz=z});if(D.seat){if((ctlT-=dt)<0){ctlT=.3;ctl=B.controls(D.seat)}U.controls(ctlOpen&&!paused?ctl:null,act,ctlEdit,D.seat)}else{ctl=[];ctlEdit=null;U.controls(null)}
+    U.driving(!!D.seat,(x,z)=>{inp.px=x;inp.pz=z});if(D.seat){if((ctlT-=dt)<0){ctlT=.3;ctl=B.controls(D.seat);extra=B.extras(D.seat);if(ctlOpen)plan=B.plan(D.seat)}for(const p of ctlPick)if(!ctl.some(c=>c.p===p))ctlPick.delete(p);U.controls(ctlOpen&&!paused?ctl:null,act,ctlPick,D.seat,ctlOpen?plan:null);U.extras(extra,(i,v)=>inp.x[i]=v)}else{ctl=[];ctlPick.clear();ctlPick.many=false;U.controls(null);U.extras([],(i,v)=>inp.x[i]=v)}
     B.setNow(now);U.undoable(canUndo()&&!B.drive.seat);U.adjust(!!B.held.adj&&!paused,act,adjStep,B.held.adj?.from?'Put back':'Back to hand',join?.can?(/spin|motor/.test(join.mode)?'Make solid':'Make it turn'):'');if(chopCd>0)chopCd-=dt;if(hold.primary&&focus?.t==='tree'&&!B.held.bp&&chopCd<=0&&!paused){chopCd=.55;doSwing();const t=focus.tree;setTimeout(()=>{if(t.state==='falling')return;sfx('chop');if(chopTree(t,camera.position)==='fell'){S.trees++;treeFelled(t)}else if(t.hp===4)warn(t)},150)}
     U.status(ok);if(++tick%6===0){U.goal(goalText());const c=hudEl.cash.querySelector('b'),v='$'+Math.floor(S.money).toLocaleString('en-US');if(c.textContent!==v)c.textContent=v}
   }else updatePeople(dt,P.pos);
