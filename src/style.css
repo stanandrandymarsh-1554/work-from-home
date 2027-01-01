@@ -1,7 +1,7 @@
 :root{--bg:#171c1ee6;--line:#ffffff1f;--ink:#f3f1ea;--dim:#aeb5b3;--go:#7be086;--hot:#f0a321;--bad:#ff7b64;--st:env(safe-area-inset-top,0px);--sb:env(safe-area-inset-bottom,0px);--sl:env(safe-area-inset-left,0px);--sr:env(safe-area-inset-right,0px)}
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
 html,body{margin:0;height:100%;overflow:hidden;background:#1d2326;color:var(--ink);font:15px/1.4 "Avenir Next","Segoe UI",system-ui,sans-serif;overscroll-behavior:none;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none;position:fixed;inset:0;width:100%}
-html.tall,html.tall body{position:absolute;inset:0 auto auto 0;height:var(--fh);overflow:visible;touch-action:none}html.tall canvas#c{position:absolute}html.tall #ui{position:absolute;inset:0 0 auto;height:var(--ih)}
+html.tall,html.tall body{position:absolute;inset:0 auto auto 0;height:var(--fh);overflow:visible;touch-action:none}html.tall canvas#c{position:absolute}html.tall #ui{position:absolute;inset:0 0 auto;height:var(--fh)}
 canvas#c{position:fixed;left:0;top:0;width:100%;height:100%;display:block;touch-action:none}
 #ui{position:fixed;inset:0;pointer-events:none}#ui>*{position:absolute}
 button{font:inherit;color:inherit;border:0;background:none;cursor:pointer;touch-action:manipulation}

@@ -31,12 +31,13 @@ const sun=new THREE.DirectionalLight('#ffe3bd',4.1);sun.castShadow=true;sun.shad
 const lx=new V(),ly=new V(),lc=new V();{const m=new THREE.Matrix4().lookAt(uniforms.uSun.value,new V(),new V(0,1,0));lx.setFromMatrixColumn(m,0);ly.setFromMatrixColumn(m,1)}
 function sunFollow(){camera.getWorldDirection(lc);lc.y=0;lc.normalize().multiplyScalar(sr*.55).add(camera.position);const t=sr*2/QUAL.sh,a=lc.dot(lx),b=lc.dot(ly);lc.addScaledVector(lx,Math.round(a/t)*t-a).addScaledVector(ly,Math.round(b/t)*t-b);sun.target.position.copy(lc);sun.position.copy(lc).addScaledVector(uniforms.uSun.value,75)}
 // iPhone home-screen apps opened sideways are told the screen is shorter than it is (WebKit bug 336512). Draw over the full screen anyway.
-let W=1,H=1,seenW=0,seenH=0,dirty=true,short=false;const iosApp=navigator.standalone===true;
-function measure(){const w=innerWidth,h=innerHeight;if(w===seenW&&h===seenH)return;seenW=w;seenH=h;W=w;H=h;short=false;
-  if(iosApp){const a=Math.min(screen.width,screen.height),b=Math.max(screen.width,screen.height),fh=w>h?a:b;if(Math.abs(w-(w>h?b:a))<2&&fh-h>1&&fh-h<=110){H=fh;short=true}}
-  // upright, iOS cuts pinned elements off at the short height but still paints ordinary page content below it
-  const tall=short&&h>w;document.documentElement.classList.toggle('tall',tall);document.documentElement.style.setProperty('--fh',H+'px');document.documentElement.style.setProperty('--ih',h+'px');
-  dirty=true;emit('layout');if(short&&started)barTip()}
+let W=1,H=1,seenW=0,seenH=0,dirty=true,short=false,tall=false;const iosApp=navigator.standalone===true;
+function measure(){const w=innerWidth,h=innerHeight;if(w===seenW&&h===seenH)return;seenW=w;seenH=h;const a=Math.min(screen.width,screen.height),b=Math.max(screen.width,screen.height),was=[W,H,tall].join();W=w;H=h;short=false;
+  // Upright, iOS cuts pinned elements off at the short height but still paints ordinary page content below it. Once the page is that tall it reports the full height,
+  // so this must depend only on which way up the phone is, never on the reported height: otherwise it switches itself on and off for ever.
+  tall=iosApp&&h>w&&Math.abs(w-a)<2;if(tall)H=b;else if(iosApp&&w>h&&Math.abs(w-b)<2&&a-h>1&&a-h<=110){H=a;short=true}
+  const r=document.documentElement;r.classList.toggle('tall',tall);r.style.setProperty('--fh',H+'px');
+  if([W,H,tall].join()===was)return;dirty=true;emit('layout');if(short&&started)barTip()}
 addEventListener('scroll',()=>{if(scrollX||scrollY)scrollTo(0,0)});
 let tipped=false;function barTip(){if(!tipped&&W>H){tipped=true;U.toast('Bar at the bottom? Turn your phone upright, then back.')}}
 // Resizing wipes the canvas, so it only ever happens right before a frame is drawn (see frame()).
