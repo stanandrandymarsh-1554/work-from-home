@@ -1,6 +1,7 @@
 import {S,on,emit,salary,RANKS,save,wipe} from './state.js';
 import {PARTS,nameOf,keyOf,CATS} from './parts.js';
 import {sfx,setVol} from './audio.js';
+import {TORQUE} from './build.js';
 export const $=(h,p=ui)=>{const t=document.createElement('template');t.innerHTML=h.trim();const e=t.content.firstChild;p.appendChild(e);return e};
 const ui=document.getElementById('ui');const el={};let active=()=>false;
 export const isTouch=matchMedia('(pointer:coarse)').matches||/[?&]touch/.test(location.search);
@@ -53,6 +54,7 @@ export function moves(l){l=l.filter(c=>c.kind!=='engine');if(!l.length)return[];
   return[{t:'Clockwise',v:l.map(c=>thrust(c)?1:-1),i:'cw'},{t:'Counter-clockwise',v:l.map(()=>1),i:'ccw'}]}
 const spinIcon={cw:'<path d="M5 12a7 7 0 1 1 2.5 5.4M5 7v5h5" transform="matrix(-1 0 0 1 24 0)"/>',ccw:'<path d="M5 12a7 7 0 1 1 2.5 5.4M5 7v5h5"/>',f:'<path d="M12 19V6M6.5 11.5 12 6l5.5 5.5"/>',b:'<path d="M12 5v13M6.5 12.5 12 18l5.5-5.5"/>'};
 const MARK={wheel:'<rect x="11" y="6" width="10" height="20" rx="3.5"/>',flat:'<circle cx="16" cy="16" r="9.5"/><circle class="h" cx="16" cy="16" r="3"/>',swivel:'<circle cx="16" cy="16" r="9.5"/><rect class="h" x="13.5" y="8.5" width="5" height="15" rx="2"/>',shaft:'<rect x="5" y="13" width="22" height="6" rx="2"/>',servo:'<rect x="6" y="6" width="20" height="20" rx="4"/><circle class="h" cx="16" cy="16" r="6"/><path class="a" d="M16 16V9"/>',engine:'<path d="M7 11h4V8h10v3h4v11H7z"/>',rocket:'<path d="M16 5c4 4 5 8 5 12l3 6H8l3-6c0-4 1-8 5-12z"/>',prop:'<ellipse cx="9" cy="16" rx="6.5" ry="3"/><ellipse cx="23" cy="16" rx="6.5" ry="3"/><circle cx="16" cy="16" r="3"/>'};
+const torqueText=i=>TORQUE[i]?`${TORQUE[i]} N·m<small>holds ${TORQUE[i]<100?(TORQUE[i]/9.81).toFixed(TORQUE[i]<20?1:0):Math.round(TORQUE[i]/9.81)} kg at 1 m</small>`:'No limit<small>full strength</small>';
 const STATES={wheel:['Driven','Spins freely'],swivel:['Steers','Swings freely'],shaft:['Driven','Spins freely'],servo:['On','Loose'],rocket:['On','Off'],prop:['On','Off']};
 export function controls(list,act,pick,seat,plan){if(!list){if(el.ctl){el.ctl.remove();el.ctl=null;ctlKey=planKey='';document.body.classList.remove('ctling')}return}
   const sel=list.filter(c=>pick.has(c.p)),M=moves(sel),eng=sel.filter(c=>c.kind==='engine'),movers=sel.filter(c=>c.kind!=='engine'),servos=sel.filter(c=>c.kind==='servo');
@@ -70,7 +72,7 @@ export function controls(list,act,pick,seat,plan){if(!list){if(el.ctl){el.ctl.re
   {const b=el.ctl.querySelector('[data-id="ctl:many"]');if(b&&b.classList.contains('on')!==!!pick.many||b&&!b.hasAttribute('aria-pressed')){b.classList.toggle('on',!!pick.many);b.setAttribute('aria-pressed',!!pick.many)}}
   // the card
   const lit=(m,k)=>movers.length&&movers.every((c,j)=>m.v[j]&&bound(c,k)===m.v[j]),some=(m,k)=>movers.some((c,j)=>m.v[j]&&bound(c,k)===m.v[j]);
-  const ck=list.length+'|'+sel.map(c=>c.name+c.kind+!!c.free+!!c.p.on+!!c.keys+JSON.stringify(c.p.sv||'')).join()+!!seat.nosteer+M.map(m=>m.t+m.s+KEY.map(k=>lit(m,k[0])?2:some(m,k[0])?1:0).join('')).join();
+  const ck=list.length+'|'+sel.map(c=>c.name+c.kind+!!c.free+!!c.p.on+!!c.keys+JSON.stringify({...c.p.sv,torque:0})).join()+!!seat.nosteer+M.map(m=>m.t+m.s+KEY.map(k=>lit(m,k[0])?2:some(m,k[0])?1:0).join('')).join();
   if(ck!==ctlKey){ctlKey=ck;drew=true;const E=el.ctl.querySelector('.card'),top=E.scrollTop;E.innerHTML='';
     const seg=(label,opts,cur,id,to=E)=>{const r=$(`<div class="rw" role="group" aria-label="${label}">${label?`<span>${label}</span>`:''}<div class="sg"></div></div>`,to);opts.forEach((t,i)=>go($(`<button class="${cur===i?'on':''}" aria-pressed="${cur===i}">${t}</button>`,r.lastChild),id+i));return r},all=(l,f)=>{const v=f(l[0]);return l.every(c=>f(c)===v)?v:-1};
     if(!list.length)$('<p>Nothing to control yet. Add wheels, a servo, a rocket or a propeller.</p>',E);
@@ -80,9 +82,11 @@ export function controls(list,act,pick,seat,plan){if(!list){if(el.ctl){el.ctl.re
       if(eng.length)seg(movers.length?'Engine runs':'Runs',['With the arrows','All the time'],all(eng,c=>c.p.on?1:0),'ctl:run:');
       if(movers.length&&!movers.every(c=>c.free))for(const[n,m]of M.entries()){const r=$(`<div class="mv"><div class="tt">${m.i?`<svg viewBox="0 0 24 24" aria-hidden="true">${spinIcon[m.i]}</svg>`:''}<b>${m.t}</b>${m.s?`<span>${m.s}</span>`:''}</div><div class="ch"></div></div>`,E);
         for(const[k,name,d]of KEY){const on=lit(m,k);go($(`<button class="${on?'on':some(m,k)?'half':''}" aria-pressed="${!!on}" aria-label="${m.t}: ${name}">${d===undefined?k:arrow(d)}</button>`,r.lastChild),`bind:${k}:${n}`)}}
-      if(servos.length&&servos.length===sel.length&&!movers.every(c=>c.free)){const q=$('<div class="st"></div>',E);seg('When you let go',['Stays','Goes back'],all(servos,c=>c.p.sv.back),'sv:back:',q);seg('Turns up to',['45°','90°','180°','No limit'],all(servos,c=>c.p.sv.reach),'sv:reach:',q);seg('Speed',['Slow','Medium','Fast'],all(servos,c=>c.p.sv.speed),'sv:speed:',q)}
+      if(servos.length&&servos.length===sel.length&&!movers.every(c=>c.free)){const q=$('<div class="st"></div>',E);seg('When you let go',['Stays','Goes back'],all(servos,c=>c.p.sv.back),'sv:back:',q);seg('Turns up to',['45°','90°','180°','No limit'],all(servos,c=>c.p.sv.reach),'sv:reach:',q);seg('Speed',['Slow','Medium','Fast'],all(servos,c=>c.p.sv.speed),'sv:speed:',q);
+        const r=$(`<label class="tq"><span>Torque</span><input type="range" min="0" max="${TORQUE.length-1}" step="1" aria-label="Torque"><b></b></label>`,E);r.children[1].oninput=e=>act('sv:torque:'+e.target.value,true)}
       if(movers.some(c=>c.keys&&c.kind!=='servo'))go($('<button class="rs">Back to normal buttons</button>',E),'bind:reset')}
     E.scrollTop=top}
+  const tq=el.ctl.querySelector('.tq');if(tq){const v=servos[0].p.sv.torque,t=servos.some(c=>c.p.sv.torque!==v)?'Mixed':torqueText(v);if(tq.children[1].value!==String(v))tq.children[1].value=v;if(tq.lastChild.innerHTML!==t){tq.lastChild.innerHTML=t;tq.children[1].setAttribute('aria-valuetext',t.replace(/<[^>]*>/g,' '))}}
   if(drew&&focus)el.ctl.querySelector(`[data-id="${focus}"]`)?.focus()}
 // the extra buttons, 1 to 4: only the ones something uses
 export function extras(l,set){const k=l.join('');if((el.xs?.dataset.k||'')===k)return;el.xs?.remove();el.xs=null;for(let i=1;i<5;i++)set(i,0);if(!k||!isTouch)return;

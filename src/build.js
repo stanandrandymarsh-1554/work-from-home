@@ -32,7 +32,8 @@ function makeMesh(p){const m=partMesh(p.id,p.dim,p.color);if(PARTS[p.id].light){
 function drop(p){for(const c of p.cols){colMap.delete(c.handle);world.removeCollider(c,true)}p.cols=[];bump(p.asm);p.asm.group.remove(p.mesh);p.asm.parts.splice(p.asm.parts.indexOf(p),1)}
 export const partPose=p=>({p:p.lp.clone().applyQuaternion(p.asm.quat).add(p.asm.pos),q:p.asm.quat.multiply(p.lq)});
 const newPart=r=>({id:r.id,dim:r.dim||null,color:r.color||null,on:r.on,links:new Set(),pinned:!!r.pinned,free:!!r.free,apart:!!r.apart,nosteer:!!r.nosteer,turn:r.turn?{...r.turn}:null,fire:r.fire?{...r.fire}:null,...(PARTS[r.id].servo&&{sv:{...SERVO,...r.sv},at:r.at||0,want:r.at||0,v:0})});
-const SERVO={reach:1,back:0,speed:1};
+export const TORQUE=[10,25,50,100,200,400,800,1600,3200,0]; // newton metres, 0 is no limit
+const SERVO={reach:1,back:0,speed:1,torque:TORQUE.length-1};
 export function spawn(id,x,y,z,o={}){const a=new Asm(new V(x,y,z),o.q||new Q());attach(a,newPart({id,...o}),new V(),new Q());if(o.scrap)a.scrap=true;a.spawned=a.own=true;return a}
 // --- turning joints. An assembly is one solid body; asm.wheels are the bodies that turn on it (wheels, axles, anything on a motor), which can carry more of the same.
 const relT=(pa,qa,pb,qb)=>{const qi=qa.clone().invert();return{p:pb.clone().sub(pa).applyQuaternion(qi),q:qi.multiply(qb)}};
@@ -271,7 +272,8 @@ function servo(p,seated,dt){ // p.at: how far the disc has turned, p.want: where
   p.want=Math.max(-lim,Math.min(lim,p.want+p.v*dt));if(Math.abs(p.want)>=lim)p.v=0;
   if(!hs.length){p.at=p.want;return}
   const slack=.2,at=p.want;p.want=Math.max(p.at-slack,Math.min(p.at+slack,p.want));p.stall=at!==p.want?Math.min(1,(p.stall||0)+dt*4):Math.max(0,(p.stall||0)-dt*4); // blocked: push, but don't wind up
-  for(const c of hs){const e=p.want-h0(c,p),s=c===p.asm?-1:1;motor(c.host.joint,s*Math.max(-rate-1,Math.min(rate+1,p.v+e*14)),300-240*p.stall);if(Math.abs(p.v)>1e-3||Math.abs(e)>.03){c.body.wakeUp();const b=c.host.part.asm.body;if(!b.isFixed())b.wakeUp()}}}
+  const most=(TORQUE[o.torque]||1e9)/hs.length;
+  for(const c of hs){c.host.joint.setMotorMaxForce(most);const e=p.want-h0(c,p),s=c===p.asm?-1:1;motor(c.host.joint,s*Math.max(-rate-1,Math.min(rate+1,p.v+e*14)),300-240*p.stall);if(Math.abs(p.v)>1e-3||Math.abs(e)>.03){c.body.wakeUp();const b=c.host.part.asm.body;if(!b.isFixed())b.wakeUp()}}}
 const h0=c=>c.host.ang;
 export function machines(dt,onRocket){
   const sr=drive.seat&&rootOf(drive.seat.asm);let q,f,u,ax;if(sr){q=partPose(drive.seat).q;f=new V(0,0,-1).applyQuaternion(q);u=U.set(0,1,0).applyQuaternion(q);ax=new V().crossVectors(u,f);sr.wasDriven=true;sr.driven=clock}
