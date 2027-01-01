@@ -13,7 +13,10 @@ const AX=new Q().setFromAxisAngle(new V(0,0,1),Math.PI/2);
 const shapeQ=c=>c.s==='c'&&c.ax==='x'?AX:new Q();
 export class Asm{
   constructor(p,q){this.body=world.createRigidBody(RAPIER.RigidBodyDesc.dynamic().setTranslation(p.x,p.y,p.z).setRotation(q).setLinearDamping(.06).setAngularDamping(.35));this.group=new THREE.Group();scene.add(this.group);this.parts=[];this.wheels=[];this.host=null;this.uid=uids++;this.rev=++revs;asms.add(this);this.sync(true)}
-  sync(force){if(!force&&(this.body.isSleeping()||this.body.isFixed())&&!this.dirty)return;this.dirty=false;const t=this.body.translation(),r=this.body.rotation();this.group.position.set(t.x,t.y,t.z);this.group.quaternion.set(r.x,r.y,r.z,r.w)}
+  sync(force,k=1){ // k: how far between the last two physics steps to draw it
+    if(!force&&(this.body.isSleeping()||this.body.isFixed())&&!this.dirty&&!this.was)return;const g=this.group,w=!force&&!this.dirty&&!this.body.isFixed()&&this.was;this.dirty=false;const t=this.body.translation(),r=this.body.rotation();g.position.set(t.x,t.y,t.z);g.quaternion.set(r.x,r.y,r.z,r.w);
+    if(!w)this.was=null;else if(k<1){g.position.lerp(w.p,1-k);g.quaternion.slerp(w.q,1-k)}}
+  mark(){if(this.body.isSleeping()||this.body.isFixed()){if(this.was){this.was=null;this.dirty=true}return}const t=this.body.translation(),r=this.body.rotation();(this.was??={p:new V(),q:new Q()}).p.set(t.x,t.y,t.z);this.was.q.set(r.x,r.y,r.z,r.w)}
   get pos(){return v3(this.body.translation())}get quat(){return q4(this.body.rotation())}
   get pinned(){return this.parts.some(p=>p.pinned)}
   fix(){const f=this.pinned;if(f!==this.body.isFixed()){this.body.setBodyType(f?RAPIER.RigidBodyType.Fixed:RAPIER.RigidBodyType.Dynamic,true);if(f)this.body.setLinvel({x:0,y:0,z:0},false);else for(const a of tree(this))moved.add(a)}this.dirty=true}
@@ -239,7 +242,7 @@ function settle(){ // after any change: which parts of a machine belong together
   if((sinceJam+=world.timestep)>.1){sinceJam=0;for(const a of asms)if(a.jam&&!a.host){if(tree(a).filter(jammed).length)a.jam=simT+.4;else if(a.jam<simT)a.jam=0}}}
 export function stepWorld(){simT+=world.timestep;settle();const l=[];
   for(const a of asms){if(a.body.isFixed())continue;const v=a.body.linvel(),w=a.body.angvel();l.push([a,Math.hypot(v.x,v.y,v.z),Math.hypot(w.x,w.y,w.z)])}
-  world.numSolverIterations=8;world.step(events??=new RAPIER.EventQueue(true),hooks); // Rapier ignores hooks unless it is given an event queue
+  world.numSolverIterations=6;world.step(events??=new RAPIER.EventQueue(true),hooks); // Rapier ignores hooks unless it is given an event queue
   const easy=new Set();for(const a of asms)if(a.jam&&!a.host)for(const t of tree(a))easy.add(t); // pieces an old save left inside each other slide apart instead of bursting
   for(const[a,v0,w0]of l){const b=a.body,v=b.linvel(),w=b.angvel(),s=Math.hypot(v.x,v.y,v.z),r=Math.hypot(w.x,w.y,w.z);
     if(!Number.isFinite(s+r)||!Number.isFinite(b.translation().y)){b.setTranslation(a.group.position,true);b.setRotation(a.group.quaternion,true);b.setLinvel({x:0,y:0,z:0},true);b.setAngvel({x:0,y:0,z:0},true);continue}
@@ -305,6 +308,8 @@ export function controls(seat){const w=partPose(seat),qi=w.q.clone().invert(),at
     const g=o.v.dot(left);o.roll=o.kind==='wheel'&&Math.abs(g)>.5?Math.sign(g):0;o.def=o.kind==='wheel'?o.roll:o.kind==='shaft'&&a.host.motor?Math.sign(o.v.dot(hingeX(a))):0}
   const n={};for(const o of out){o.name??=o.n;n[o.name]=(n[o.name]||0)+1}const k={};for(const o of out)if(n[o.name]>1){const b=o.name;k[b]=(k[b]||0)+1;o.name=b+' '+k[b]}
   const ord=['wheel','swivel','shaft','engine','rocket','prop'];return out.sort((a,b)=>ord.indexOf(a.kind)-ord.indexOf(b.kind)||a.name.localeCompare(b.name))}
-export function syncAll(dt){for(const a of asms){a.sync();const y=a.group.position.y;if(y<-20||y>400){removeAsm(a);continue}for(const p of a.parts)if(p.mesh.userData.spin&&p.run)p.mesh.userData.spin.rotation.y+=dt*32}}
+export const markAll=()=>{for(const a of asms)a.mark()};
+export const drawnPose=p=>({p:p.lp.clone().applyQuaternion(p.asm.group.quaternion).add(p.asm.group.position),q:p.asm.group.quaternion.clone().multiply(p.lq)}); // where it is on screen
+export function syncAll(dt,k){for(const a of asms){a.sync(false,k);const y=a.group.position.y;if(y<-20||y>400){removeAsm(a);continue}for(const p of a.parts)if(p.mesh.userData.spin&&p.run)p.mesh.userData.spin.rotation.y+=dt*32}}
 export function saveBuilds(skip){const out=[];for(const a of asms){if(a.host||skip(a))continue;out.push({v:2,bp:capture(a),p:a.pos.toArray().map(v=>+v.toFixed(3)),q:a.quat.toArray().map(v=>+v.toFixed(4))})}return out}
 export function loadBuilds(l){for(const s of l)try{const a=build(s.bp,new V(...s.p),new Q(...s.q));if(!(s.v>1))modernise(a)}catch(e){console.warn('skipped a saved build',e)}}

@@ -6,7 +6,9 @@ import {LOTS,HOME,toWorld,FLOOR,DOOR_X,DRIVE_X} from './layout.js';
 import {S,emit,mail,spend} from './state.js';
 import {replant,trees} from './nature.js';
 import {sfx} from './audio.js';
-export const npcs=[],cars=[];let scene;const R=Math.random,rnd=(a,b)=>a+R()*(b-a),pick=a=>a[Math.floor(R()*a.length)];
+export const npcs=[],cars=[];
+export const moveCars=f=>{for(const c of cars)if(c.g.visible)c.slide(f)}; // spread a car's move over this frame's physics steps
+let scene;const R=Math.random,rnd=(a,b)=>a+R()*(b-a),pick=a=>a[Math.floor(R()*a.length)];
 // ---------------- cars
 const KIND={sedan:{L:4.5,W:1.8,hood:.9,belt:.98,tail:1.0,roof:1.42,g:[-.95,-.35,.75,1.45]},suv:{L:4.6,W:1.9,hood:1.05,belt:1.12,tail:1.12,roof:1.74,g:[-2.05,-1.9,.7,1.25],lift:.1},pickup:{L:5.3,W:1.95,hood:1.12,belt:1.16,tail:1.12,roof:1.82,g:[-.55,-.45,.75,1.3],lift:.14,bed:1},van:{L:5.6,W:2.05,hood:1.15,belt:1.25,tail:1.2,roof:2.5,g:[-2.7,-2.68,1.35,2.05],lift:.1,van:1}};
 function carMesh(kind,color){
@@ -31,7 +33,8 @@ class Car{
   constructor(kind,color){Object.assign(this,carMesh(kind,color));this.kind=kind;this.x=0;this.z=0;this.yaw=0;this.v=0;scene.add(this.g);this.body=world.createRigidBody(RAPIER.RigidBodyDesc.kinematicPositionBased());const k=this.k;world.createCollider(RAPIER.ColliderDesc.cuboid(k.W/2,.45,k.L/2).setTranslation(0,.75,0).setCollisionGroups(GRP.CAR),this.body);world.createCollider(RAPIER.ColliderDesc.cuboid(k.W/2-.1,(k.roof-1)/2,(k.g[2]-k.g[0])/2).setTranslation(0,(k.roof+1)/2,(k.g[2]+k.g[0])/2).setCollisionGroups(GRP.CAR),this.body);cars.push(this)}
   put(x,z,yaw){this.x=x;this.z=z;this.yaw=yaw;this.path=null;this.v=0;this.sync(1);const y=groundY(z);this.body.setTranslation({x,y,z},true);this.body.setRotation({x:0,y:Math.sin(yaw/2),z:0,w:Math.cos(yaw/2)},true);this.show(true)}
   show(v){this.g.visible=v;this.body.setEnabled(v)}
-  sync(){const y=groundY(this.z);this.g.position.set(this.x,y,this.z);this.g.rotation.y=this.yaw;this.body.setNextKinematicTranslation({x:this.x,y,z:this.z});this.body.setNextKinematicRotation({x:0,y:Math.sin(this.yaw/2),z:0,w:Math.cos(this.yaw/2)})}
+  sync(){const y=groundY(this.z);this.g.position.set(this.x,y,this.z);this.g.rotation.y=this.yaw}
+  slide(f){const t=this.body.translation(),r=this.body.rotation(),y=groundY(this.z),m=(a,b)=>a+(b-a)*f;this.body.setNextKinematicTranslation({x:m(t.x,this.x),y:m(t.y,y),z:m(t.z,this.z)});const s=Math.sin(this.yaw/2),c=Math.cos(this.yaw/2),g=r.y*s+r.w*c<0?-1:1,a=m(r.y,s*g),b=m(r.w,c*g),l=Math.hypot(a,b)||1;this.body.setNextKinematicRotation({x:0,y:a/l,z:0,w:b/l})}
   follow(pts,speed,rev,done){const c=new THREE.CatmullRomCurve3(pts.map(p=>new THREE.Vector3(p[0],0,p[1])),false,'centripetal');this.path={c,L:c.getLength(),d:0,speed,rev,done}}
   update(dt,blockers){const p=this.path;if(!p)return;const left=p.L-p.d,sg=p.rev?-1:1,fx=Math.sin(this.yaw)*sg,fz=Math.cos(this.yaw)*sg;let want=Math.min(p.speed,Math.sqrt(Math.max(.05,left)*5)+.25);
     if(p.through)want=p.speed;let stop=false;for(const b of blockers){if(b===this||b.hidden)continue;const dx=b.x-this.x,dz=b.z-this.z,a=dx*fx+dz*fz,s=Math.abs(dx*fz-dz*fx);if(a>0&&a<this.k.L/2+(b.k?b.k.L/2+2:2)+this.v*.7&&s<(b.k?1.7:1.5)){want=0;stop=true;if(b.player&&!this.honk){this.honk=4;sfx('horn')}}}

@@ -8,7 +8,7 @@ import {buildNature,initFx,updateFx,updateNature,chopTree,burst,trees,treeHooks,
 import {PARTS,partMesh,nameOf} from './parts.js';
 import * as B from './build.js';
 import {P,EYE,initPlayer,moveFree,placeCamera,doSwing,teleport,freeSpot} from './player.js';
-import {npcs,buildPeople,updatePeople,deliver,vanBusy,treeFelled,warn} from './people.js';
+import {npcs,moveCars,buildPeople,updatePeople,deliver,vanBusy,treeFelled,warn} from './people.js';
 import {S,save,on,emit,earn,salary,bagAdd,bagTake,mail,hadSave} from './state.js';
 import * as U from './ui.js';
 import {record,undo,canUndo,setClock} from './undo.js';
@@ -171,7 +171,11 @@ function iconMaker(){const sc=new THREE.Scene();sc.environment=scene.environment
   return(id,dim,color)=>{const m=partMesh(id,dim,color);sc.add(m);const b=new THREE.Box3().setFromObject(m),s=b.getBoundingSphere(new THREE.Sphere());const r=s.radius/Math.sin(.2)*.86;c.position.set(s.center.x+r*.5,s.center.y+r*.42,s.center.z+r*.76);c.lookAt(s.center);const tm=renderer.toneMapping,cc=new THREE.Color();renderer.getClearColor(cc);const ca=renderer.getClearAlpha();renderer.setClearColor(0,0);renderer.setRenderTarget(rt);renderer.clear();renderer.render(sc,c);renderer.readRenderTargetPixels(rt,0,0,S1,S1,buf);renderer.setRenderTarget(null);renderer.setClearColor(cc,ca);sc.remove(m);
     const im=x.createImageData(S1,S1),g=v=>{v=v/255;v=v*1.15;v=v/(1+v*.25);return Math.min(255,255*(v<=.0031308?v*12.92:1.055*Math.pow(v,1/2.4)-.055))};for(let y=0;y<S1;y++)for(let i=0;i<S1;i++){const a=((S1-1-y)*S1+i)*4,o=(y*S1+i)*4;for(let k=0;k<3;k++)im.data[o+k]=rt.texture.colorSpace===THREE.SRGBColorSpace?Math.min(255,buf[a+k]*1.05):g(buf[a+k]);im.data[o+3]=buf[a+3]}x.putImageData(im,0,0);return can.toDataURL()}}
 // ---------- main loop
-let idling=0,now=0,last=0,saveT=15,stockT=20,exhaust=0,hudEl,tick=0;
+let blend=1,idling=0,now=0,last=0,saveT=15,stockT=20,exhaust=0,hudEl,tick=0;
+// Physics always advances in steps of exactly the same size, whatever the frame rate, and drawing blends between the last two.
+// Steps of changing size make the solver over-correct joints and contacts: a 21 ms frame used to run 20 ms and then 1 ms, which threw whole builds about.
+const STEP=1/120;let owed=0;
+function advance(dt){owed=Math.min(owed+dt,STEP*9);const n=Math.floor(owed/STEP+1e-6);for(let i=0;i<n;i++){B.markAll();P.was.copy(P.pos);moveCars(1/(n-i));step(STEP)}owed=Math.max(0,owed-n*STEP);return owed/STEP}
 function step(dt){
   world.timestep=dt;B.machines(dt,(p,d)=>{if((exhaust+=dt)>.02){exhaust=0;tmp.copy(d).normalize();burst(p.x-tmp.x*.5,p.y-tmp.y*.5,p.z-tmp.z*.5,2,['#ffb43c','#ff7a2c','#ddd'],.5,.13,.5)}});
   if(!B.drive.seat)moveFree(dt,inp);B.stepWorld();inp.jump=false}
@@ -179,9 +183,9 @@ function frame(ts){
   requestAnimationFrame(frame);const raw=Math.min(.1,(ts-last)/1000||.016);last=ts;let dt=raw;now+=dt;uniforms.uTime.value=now;
   const paused=U.sheetOpen();
   if(started){
-    const kx=(keys.KeyD||keys.ArrowRight?1:0)-(keys.KeyA||keys.ArrowLeft?1:0),kz=(keys.KeyW||keys.ArrowUp?1:0)-(keys.KeyS||keys.ArrowDown?1:0);let x=kx+(inp.sx||0)+(B.drive.seat&&inp.px||0),z=kz+(inp.sz||0)+(B.drive.seat&&inp.pz||0);const l=Math.hypot(x,z);if(B.drive.seat){x=Math.max(-1,Math.min(1,x));z=Math.max(-1,Math.min(1,z))}else if(l>1){x/=l;z/=l}if(paused)x=z=0;inp.mx=x;inp.mz=z;inp.run=!!(keys.ShiftLeft||inp.srun);inp.jumpHeld=!!(keys.Space||inp.jumpBtn);inp.jump=!paused&&!!(keys.Space||inp.jumpTap);inp.jumpTap=false;
+    const kx=(keys.KeyD||keys.ArrowRight?1:0)-(keys.KeyA||keys.ArrowLeft?1:0),kz=(keys.KeyW||keys.ArrowUp?1:0)-(keys.KeyS||keys.ArrowDown?1:0);let x=kx+(inp.sx||0)+(B.drive.seat&&inp.px||0),z=kz+(inp.sz||0)+(B.drive.seat&&inp.pz||0);const l=Math.hypot(x,z);if(B.drive.seat){x=Math.max(-1,Math.min(1,x));z=Math.max(-1,Math.min(1,z))}else if(l>1){x/=l;z/=l}if(paused)x=z=0;inp.mx=x;inp.mz=z;inp.run=!!(keys.ShiftLeft||inp.srun);inp.jumpHeld=!!(keys.Space||inp.jumpBtn);inp.jump=!paused&&!!(inp.jump||keys.Space||inp.jumpTap);inp.jumpTap=false;
     const D=B.drive;if(D.seat&&!B.asms.has(D.seat.asm))D.seat=null;D.f=D.seat?z:0;D.s=D.seat?x:0;D.boost=!!(keys.ShiftLeft||inp.boost);D.up=!!(keys.Space||inp.lift);
-    for(let left=dt;left>1e-4;){const s=Math.min(left,1/50);step(s);left-=s}
+    blend=advance(dt);
     if(D.seat){const w=B.partPose(D.seat);P.pos.copy(w.p);const v=D.seat.asm.body.linvel(),sp=Math.hypot(v.x,v.z);engine(D.seat.asm.parts.some(p=>PARTS[p.id].engine),Math.min(1.4,sp/9+Math.abs(D.f)*.3));if(new V(0,1,0).applyQuaternion(w.q).y<-.2&&sp<1&&(tick%60===0))U.toast('Upside down. Get out and flip it.')}
     let roc=false,rad=0;for(const a of B.asms)for(const p of a.parts){const d=PARTS[p.id];if(d.rocket&&p.run)roc=true;if(d.radio&&p.on)rad=Math.max(rad,1-a.group.position.distanceTo(camera.position)/22)}rocketNoise(roc);if(!D.seat){let e=0;for(const a of B.asms)for(const p of a.parts)if(PARTS[p.id].engine&&p.on&&a.group.position.distanceTo(camera.position)<14)e=1;if(e||idling)engine(!!e,.22);idling=e}radioTick(rad);
     updatePeople(dt,P.pos);
@@ -197,8 +201,8 @@ function frame(ts){
     B.setNow(now);U.undoable(canUndo()&&!B.drive.seat);U.adjust(!!B.held.adj&&!paused,act,adjStep,B.held.adj?.from?'Put back':'Back to hand',join?.can?(/spin|motor/.test(join.mode)?'Make solid':'Make it turn'):'');if(chopCd>0)chopCd-=dt;if(hold.primary&&focus?.t==='tree'&&!B.held.bp&&chopCd<=0&&!paused){chopCd=.55;doSwing();const t=focus.tree;setTimeout(()=>{if(t.state==='falling')return;sfx('chop');if(chopTree(t,camera.position)==='fell'){S.trees++;treeFelled(t)}else if(t.hp===4)warn(t)},150)}
     U.status(ok);if(++tick%6===0){U.goal(goalText());const c=hudEl.cash.querySelector('b'),v='$'+Math.floor(S.money).toLocaleString('en-US');if(c.textContent!==v)c.textContent=v}
   }else updatePeople(dt,P.pos);
-  updateDoors(dt);updateNature(dt);updateFx(dt);B.syncAll(dt);
-  if(started)placeCamera(camera,dt,!!B.held.bp);else{const a=now*.02;camera.position.set(-7.6+Math.sin(a)*.6,2,43.6);camera.lookAt(3.5+Math.sin(a)*2,1.5,33)}
+  updateDoors(dt);updateNature(dt);updateFx(dt);B.syncAll(dt,blend);
+  if(started)placeCamera(camera,dt,!!B.held.bp,blend);else{const a=now*.02;camera.position.set(-7.6+Math.sin(a)*.6,2,43.6);camera.lookAt(3.5+Math.sin(a)*2,1.5,33)}
   camera.updateMatrixWorld();camera.getWorldDirection(dir);right.setFromMatrixColumn(camera.matrixWorld,0);uniforms.uCam.value.copy(camera.position);
   if(started){B.aim(camera.position,dir,right,dt,P.col);focus=findFocus();if(!B.held.bp)join=null;else if(now>=joinT||!join){joinT=now+.12;join=B.preview()}const t=title();U.prompts(t[0],t[1],options(),act);
     U.bubbles(npcs.filter(n=>n.say&&!n.hidden&&camera.position.distanceTo(n.root.position)<26),n=>{tmp.set(n.x,n.y+2.0,n.z).project(camera);return tmp.z>1?null:[(tmp.x*.5+.5)*W,(-tmp.y*.5+.5)*H]});minimap(hudEl.mini.firstChild,dt)}
@@ -215,7 +219,7 @@ async function boot(){
   await texReady;for(const s of S.bag)U.icon(s.id,s.dim,s.color);if(S.bag.length)emit('bag');
   startEl.querySelector('.load').remove();const b=U.$(`<button class="go">${hadSave?'Carry on':'Clock in'}</button>`,startEl);U.$(`<small>${U.isTouch?'Left thumb walks, right thumb looks. Push the stick further to run.':'WASD to walk, mouse to look, click to take and fix. Shift runs.'}</small>`,startEl);
   b.onclick=()=>{startAudio();startEl.remove();started=true;if(short)barTip();for(const k of Object.keys(hudEl))hudEl[k].classList?.remove('hide');document.getElementById('stickhome')?.classList.remove('hide');if(!U.isTouch)try{cv.requestPointerLock()?.catch?.(()=>{noLock=true})}catch(e){noLock=true}};
-  setClock(()=>now);cv.addEventListener('webglcontextlost',()=>started&&doSave());requestAnimationFrame(frame);window.game={moveFree,getOut,tris:()=>interior.tris,S,B,P,npcs,act,trees,world,piles,THREE,camera,scene,renderer,keys,hold,inp,get focus(){return focus},teleport,order,treeFelled,chopTree,setRes(d){dpr=d;dirty=true},get adj(){return B.held.adj},get size(){return[W,H,short]}};document.body.dataset.ready=1;
+  setClock(()=>now);cv.addEventListener('webglcontextlost',()=>started&&doSave());requestAnimationFrame(frame);window.game={advance,moveFree,getOut,tris:()=>interior.tris,S,B,P,npcs,act,trees,world,piles,THREE,camera,scene,renderer,keys,hold,inp,get focus(){return focus},teleport,order,treeFelled,chopTree,setRes(d){dpr=d;dirty=true},get adj(){return B.held.adj},get size(){return[W,H,short]}};document.body.dataset.ready=1;
 }
 boot().catch(e=>{console.error(e);const l=startEl.querySelector('.load');if(l)l.outerHTML='<p>The game could not start. It needs a browser with WebGL 2. Try updating, or reload the page.</p>'});
 if('serviceWorker'in navigator&&import.meta.env.PROD&&location.protocol==='https:'&&!window.__SINGLE__)addEventListener('load',()=>navigator.serviceWorker.register('/sw.js').catch(()=>{}));

@@ -2,11 +2,11 @@ import * as THREE from 'three';
 import {GB,M,manager} from './gfx.js';
 import handsUrl from './hands.bin?url';
 import {RAPIER,world,GRP} from './physics.js';
-import {body,colMap,partPose,drive} from './build.js';
+import {body,colMap,drawnPose,drive} from './build.js';
 import {PARTS} from './parts.js';
 import {sfx} from './audio.js';
 const V=THREE.Vector3;
-export const P={pos:new V(-2,.95,31),yaw:Math.PI,pitch:-.08,vy:0,ground:false,body:null,col:null,ctl:null,bob:0,sp:0};
+export const P={pos:new V(-2,.95,31),was:new V(-2,.95,31),yaw:Math.PI,pitch:-.08,vy:0,ground:false,body:null,col:null,ctl:null,bob:0,sp:0};
 export const EYE=.72;let hand,mug,axe,swing=0,fpA;
 // MakeHuman's right hand (CC0), posed, simplified and gloved by tools/make_hands.py
 async function loadHands(to){manager.itemStart('hands');try{let b;if(handsUrl.startsWith('data:')){const t=atob(handsUrl.slice(handsUrl.indexOf(',')+1));const u=new Uint8Array(t.length);for(let i=0;i<t.length;i++)u[i]=t.charCodeAt(i);b=u.buffer}else b=await(await fetch(handsUrl)).arrayBuffer();
@@ -22,7 +22,7 @@ function sleeve(g,w,a){ // knitted jumper: ribbed cuff, soft folds
 function label(x,y,z,r){const c=document.createElement('canvas');c.width=512;c.height=256;const k=c.getContext('2d');k.fillStyle='#b5382c';k.textAlign='center';k.font='800 74px system-ui';k.fillText('WORLD\u2019S',256,84);k.fillText('OKAYEST',256,156);k.font='700 44px system-ui';k.fillText('EMPLOYEE',256,212);const t=new THREE.CanvasTexture(c);t.colorSpace=THREE.SRGBColorSpace;t.anisotropy=8;const m=new THREE.Mesh(new THREE.CylinderGeometry(r,r,.05,30,1,true,-1.5,1.3),new THREE.MeshStandardMaterial({map:t,transparent:true,roughness:.35}));m.position.set(x,y,z);return m}
 export function initPlayer(camera){
   P.body=world.createRigidBody(RAPIER.RigidBodyDesc.kinematicPositionBased().setTranslation(P.pos.x,P.pos.y,P.pos.z));P.col=world.createCollider(RAPIER.ColliderDesc.capsule(.58,.28).setCollisionGroups(GRP.PLAYER),P.body);body.h=P.col.handle;
-  const c=P.ctl=world.createCharacterController(.02);c.enableAutostep(.36,.12,true);c.enableSnapToGround(.3);c.setMaxSlopeClimbAngle(.95);c.setApplyImpulsesToDynamicBodies(true);c.setCharacterMass(18);
+  const c=P.ctl=world.createCharacterController(.02);c.enableAutostep(.36,.12,true);c.enableSnapToGround(.3);c.setMaxSlopeClimbAngle(.95);c.setApplyImpulsesToDynamicBodies(true);c.setCharacterMass(8);
   hand=new THREE.Group();camera.add(hand);
   mug=new THREE.Group();axe=new THREE.Group();axe.visible=false;
   { const m=new GB(),x=-.078,y=.005,z=-.035,R=.0405;
@@ -50,12 +50,12 @@ export function moveFree(dt,inp){
 export function freeSpot(p,right){const cap=new RAPIER.Capsule(.58,.3),q={x:0,y:0,z:0,w:1},a0=Math.atan2(right.z,right.x);
   for(const lift of[.25,.9,1.6,2.6])for(const d of[1.1,1.6,2.2,2.9])for(const t of[0,Math.PI,.8,-.8,2.3,-2.3,1.57,-1.57]){const s=new V(p.x+Math.cos(a0+t)*d,p.y+lift+.25,p.z+Math.sin(a0+t)*d);if(s.y<.95)s.y=.95;if(!world.intersectionWithShape(s,q,cap,undefined,undefined,P.col))return s}
   return new V(p.x,p.y+3,p.z)}
-export function teleport(x,y,z){P.pos.set(x,y,z);P.vy=0;P.vx=P.vz=0;P.body.setTranslation(P.pos,true)}
+export function teleport(x,y,z){P.pos.set(x,y,z);P.was.copy(P.pos);P.vy=0;P.vx=P.vz=0;P.body.setTranslation(P.pos,true)}
 const eQ=new THREE.Euler(0,0,0,'YXZ');let sY=null,view=0;
-export function placeCamera(cam,dt,holding){
-  if(drive.seat){const w=partPose(drive.seat);cam.position.copy(new V(0,.52,.02).applyQuaternion(w.q).add(w.p));eQ.set(P.pitch,P.yaw,0);cam.quaternion.copy(w.q).multiply(new THREE.Quaternion().setFromEuler(eQ));sY=null;hand.visible=false;return}
-  const y=P.pos.y+EYE;sY=sY===null||Math.abs(y-sY)>.8?y:sY+(y-sY)*Math.min(1,dt*16);const amp=Math.min(1,P.sp/4)*(P.ground?1:0);
-  cam.position.set(P.pos.x,sY+Math.sin(P.bob*2)*.022*amp,P.pos.z);eQ.set(P.pitch,P.yaw,Math.sin(P.bob)*.0022*amp);cam.quaternion.setFromEuler(eQ);
+export function placeCamera(cam,dt,holding,k=1){
+  if(drive.seat){const w=drawnPose(drive.seat);cam.position.copy(new V(0,.52,.02).applyQuaternion(w.q).add(w.p));eQ.set(P.pitch,P.yaw,0);cam.quaternion.copy(w.q).multiply(new THREE.Quaternion().setFromEuler(eQ));sY=null;hand.visible=false;return}
+  const at=P.was.clone().lerp(P.pos,k),y=at.y+EYE;sY=sY===null||Math.abs(y-sY)>.8?y:sY+(y-sY)*Math.min(1,dt*16);const amp=Math.min(1,P.sp/4)*(P.ground?1:0);
+  cam.position.set(at.x,sY+Math.sin(P.bob*2)*.022*amp,at.z);eQ.set(P.pitch,P.yaw,Math.sin(P.bob)*.0022*amp);cam.quaternion.setFromEuler(eQ);
   fpA=Math.max(0,(fpA||0)-dt);swing=Math.max(0,swing-dt*2.4);const ax=fpA>0;axe.visible=ax;mug.visible=!ax;hand.visible=true;view+=((holding&&!ax?1:0)-view)*Math.min(1,dt*9);
   const po=cam.aspect<1?-.1:0,s=swing>0?Math.sin((1-swing)*Math.PI):0,t=performance.now()/1000;
   hand.position.set(.23+po+Math.sin(P.bob)*.008*amp-s*.17,-.205+Math.abs(Math.cos(P.bob))*.008*amp+Math.sin(t*1.4)*.0025-view*.35+s*.09,(cam.aspect<1?-.6:-.43)-s*.13);hand.rotation.set(-s*1.15,s*.65,s*.75);
