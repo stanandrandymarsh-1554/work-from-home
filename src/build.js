@@ -7,7 +7,6 @@ export const asms=new Set(),colMap=new Map();let scene;
 let revs=1,uids=1;export const revision=()=>revs;const bump=a=>{revs++;for(;a;a=a.host?.part.asm)a.rev=revs};
 export const rootOf=a=>{while(a.host)a=a.host.part.asm;return a};export const count=a=>a.parts.length+a.wheels.reduce((n,w)=>n+count(w),0);const tree=a=>[a,...a.wheels.flatMap(tree)];
 export const initBuild=s=>{scene=s};
-const moved=new Set(); // assemblies whose shape, place or freedom changed since the last step
 const v3=o=>new V(o.x,o.y,o.z),q4=o=>new Q(o.x,o.y,o.z,o.w);
 const AX=new Q().setFromAxisAngle(new V(0,0,1),Math.PI/2);
 const shapeQ=c=>c.s==='c'&&c.ax==='x'?AX:new Q();
@@ -16,7 +15,7 @@ export class Asm{
   sync(force){if(!force&&(this.body.isSleeping()||this.body.isFixed())&&!this.dirty)return;this.dirty=false;const t=this.body.translation(),r=this.body.rotation();this.group.position.set(t.x,t.y,t.z);this.group.quaternion.set(r.x,r.y,r.z,r.w)}
   get pos(){return v3(this.body.translation())}get quat(){return q4(this.body.rotation())}
   get pinned(){return this.parts.some(p=>p.pinned)}
-  fix(){const f=this.pinned;if(f!==this.body.isFixed()){this.body.setBodyType(f?RAPIER.RigidBodyType.Fixed:RAPIER.RigidBodyType.Dynamic,true);if(f)this.body.setLinvel({x:0,y:0,z:0},false);else tree(this).forEach(a=>moved.add(a))}this.dirty=true}
+  fix(){const f=this.pinned;if(f!==this.body.isFixed()){this.body.setBodyType(f?RAPIER.RigidBodyType.Fixed:RAPIER.RigidBodyType.Dynamic,true);if(f)this.body.setLinvel({x:0,y:0,z:0},false)}this.dirty=true}
   kill(){if(!asms.has(this))return;for(const p of[...this.parts])drop(p);for(const w of[...this.wheels])loosen(w);if(this.host)unhost(this);world.removeRigidBody(this.body);scene.remove(this.group);asms.delete(this)}
 }
 function attach(asm,p,lp,lq){ // give part record p a body
@@ -24,7 +23,7 @@ function attach(asm,p,lp,lq){ // give part record p a body
     const d=(c.s==='b'?RAPIER.ColliderDesc.cuboid(...c.h):RAPIER.ColliderDesc.cylinder(c.h/2,c.r)),cp=new V(...c.p).applyQuaternion(lq).add(lp),cq=lq.clone().multiply(shapeQ(c));
     d.setTranslation(cp.x,cp.y,cp.z).setRotation(cq).setDensity(def.dens).setFriction(def.wheel?1.7:.75).setRestitution(def.bounce?.9:.08).setCollisionGroups(GRP.PART).setActiveHooks(RAPIER.ActiveHooks.FILTER_CONTACT_PAIRS);
     const col=world.createCollider(d,asm.body);colMap.set(col.handle,p);return col});
-  p.mesh??=makeMesh(p);p.mesh.position.copy(lp);p.mesh.quaternion.copy(lq);asm.group.add(p.mesh);asm.parts.push(p);asm.dirty=true;moved.add(asm);bump(asm);return p}
+  p.mesh??=makeMesh(p);p.mesh.position.copy(lp);p.mesh.quaternion.copy(lq);asm.group.add(p.mesh);asm.parts.push(p);asm.dirty=true;bump(asm);return p}
 function makeMesh(p){const m=partMesh(p.id,p.dim,p.color);if(PARTS[p.id].light){p.on??=true;const l=new THREE.PointLight('#ffe9c0',p.on?6:0,9,1.8);l.position.set(0,.03,.25);m.add(l);p.light=l}return m}
 function drop(p){for(const c of p.cols){colMap.delete(c.handle);world.removeCollider(c,true)}p.cols=[];bump(p.asm);p.asm.group.remove(p.mesh);p.asm.parts.splice(p.asm.parts.indexOf(p),1)}
 export const partPose=p=>({p:p.lp.clone().applyQuaternion(p.asm.quat).add(p.asm.pos),q:p.asm.quat.multiply(p.lq)});
@@ -39,7 +38,7 @@ function hang(c,hostPart,A,X,motor=null,own=null){ // c turns on hostPart about 
   rebase(c,A,hq);c.body.setLinvel(h.body.linvel(),true);c.body.setAngvel({x:0,y:0,z:0},true);for(const p of c.parts)p.pinned=false;c.fix();
   const j=world.createImpulseJoint(RAPIER.JointData.revolute(lp,{x:0,y:0,z:0},ax),h.body,c.body,true);j.setContactsEnabled(false);
   c.host={part:hostPart,own:c.parts.includes(own)?own:c.parts[0],lp,ax,joint:j,motor};h.wheels.push(c);bump(h);c.sync(true)}
-function unhost(w){const h=w.host;if(!h)return;for(const a of[w,rootOf(w)])tree(a).forEach(x=>moved.add(x));if(h.joint&&world.getImpulseJoint(h.joint.handle))world.removeImpulseJoint(h.joint,true);const a=h.part.asm,l=a.wheels,i=l.indexOf(w);if(i>=0)l.splice(i,1);bump(a);w.host=null}
+function unhost(w){const h=w.host;if(!h)return;kin(w,h.part.asm);if(h.joint&&world.getImpulseJoint(h.joint.handle))world.removeImpulseJoint(h.joint,true);const a=h.part.asm,l=a.wheels,i=l.indexOf(w);if(i>=0)l.splice(i,1);bump(a);w.host=null}
 const loosen=unhost;
 const sameLine=(p,x,q,y,d=.08)=>Math.abs(x.dot(y))>.98&&q.clone().sub(p).cross(x).length()<d;
 function canMerge(A,B){if(A===B)return true;if(rootOf(A)===rootOf(B)){if(!A.host||!B.host||A.host.part.asm!==B.host.part.asm)return false;const a=joints(A.host.part.asm),x=a.find(k=>k[0]===A),y=a.find(k=>k[0]===B);return sameLine(x[2],x[3],y[2],y[3])}return!(A.host&&B.host)&&!(A.host&&B.pinned)&&!(B.host&&A.pinned)}
@@ -50,7 +49,7 @@ function mergeInto(A,B){if(A===B)return A;if(A.host&&B.host){A.host.motor??=B.ho
 function islands(parts,skip){const seen=new Set(),isl=[];for(const s of parts){if(seen.has(s)||s===skip)continue;const c=[],st=[s];seen.add(s);while(st.length){const p=st.pop();c.push(p);for(const n of p.links)if(!seen.has(n)&&n!==skip){seen.add(n);st.push(n)}}isl.push(c)}return isl}
 function splitUp(asm){ // after a removal: every disconnected island becomes its own body
   const isl=islands(asm.parts),own=asm.host?.own;if(own)isl.sort((a,b)=>b.includes(own)-a.includes(own));const ks=joints(asm);
-  for(const c of isl.slice(1)){const b=new Asm(asm.pos,asm.quat);b.body.setLinvel(asm.body.linvel(),true);const mv=ks.filter(k=>c.includes(k[1]));for(const k of mv)unhost(k[0]);for(const p of c){drop(p);attach(b,p,p.lp,p.lq)}for(const k of mv)hang(k[0],k[1],k[2],k[3],c.includes(k[4])?k[4]:null,k[5]);b.fix();b.sync(true)}
+  for(const c of isl.slice(1)){const b=new Asm(asm.pos,asm.quat);kin(b,asm);b.body.setLinvel(asm.body.linvel(),true);const mv=ks.filter(k=>c.includes(k[1]));for(const k of mv)unhost(k[0]);for(const p of c){drop(p);attach(b,p,p.lp,p.lq)}for(const k of mv)hang(k[0],k[1],k[2],k[3],c.includes(k[4])?k[4]:null,k[5]);b.fix();b.sync(true)}
   asm.fix()}
 // --- blueprints: what you carry, copy and save
 // {parts:[{id,dim,p,q,l}], kids:[{h:host part,o:own part,a:anchor,x:axis,m:engine part,parts,kids}]}, all in the root's frame. Old saves have wheels:[{h,p,q}] instead of kids.
@@ -196,31 +195,18 @@ const motor=(j,v,k)=>j.configureMotorVelocity(v,Math.max(k,1e-4));
 const pressed=(k,side=1)=>Math.max(-1,Math.min(1,(k.u||0)*Math.max(drive.f,0)+(k.d||0)*Math.max(-drive.f,0)+side*((k.l||0)*Math.max(-drive.s,0)+(k.r||0)*Math.max(drive.s,0))));
 const turnOf=a=>a.host&&(a.host.own.turn?a.host.own:a.parts.find(p=>p.turn));
 // --- a calm physics step
-// Parts of one machine never push each other: they overlap wherever a pipe runs through a hub.
-// Parts of different machines that already sit inside each other are left alone too, until they have come clear. Prising them apart is what used to fling whole builds.
-let events,sinceIn=0;const DEEP=.006,solids=p=>{const w=partPose(p);return p.cols.map((c,i)=>{const d=colsOf(p.id,p.dim)[i];return{c,p:new V(...d.p).applyQuaternion(w.q).add(w.p),q:w.q.clone().multiply(shapeQ(d)),r:d.s==='b'?Math.hypot(...d.h):Math.hypot(d.h/2,d.r)}})};
-const inside=(A,B,d)=>A.some(a=>B.some(b=>a.p.distanceTo(b.p)<a.r+b.r&&(a.c.shape.contactShape(a.p,a.q,b.c.shape,b.p,b.q,0)?.distance??0)<-d));
-const sunk=l=>l.some(s=>{let deep=false;world.intersectionsWithShape(s.p,s.q,s.c.shape,k=>{if(colMap.has(k.handle)||k.handle===body.h)return true;const h=k.contactShape(s.c.shape,s.p,s.q,0);if(h&&h.distance<-.015)deep=true;return!deep},RAPIER.QueryFilterFlags.ONLY_FIXED);return deep});
-const part2=(p,q)=>{p.in?.delete(q);q.in?.delete(p)};const embedded=new Set();
-function overlaps(){
-  if(moved.size){const S=new Map(),of=p=>{let v=S.get(p);if(!v)S.set(p,v=solids(p));return v},all=[...asms];
-    for(const a of moved){if(!asms.has(a))continue;const ra=rootOf(a);a.sunk=!a.body.isFixed()&&a.parts.some(p=>sunk(of(p)));
-      for(const b of all){if(b===a||rootOf(b)===ra||a.body.isFixed()&&b.body.isFixed())continue;for(const p of a.parts)for(const q of b.parts)if(!p.in?.has(q)&&inside(of(p),of(q),DEEP)){(p.in??=new Set()).add(q);(q.in??=new Set()).add(p);embedded.add(p)}}}
-    moved.clear()}
-  if((sinceIn+=world.timestep)<.1)return;sinceIn=0;
-  for(const a of asms)if(a.sunk&&!a.parts.some(p=>sunk(solids(p))))a.sunk=false;
-  for(const p of embedded){if(!asms.has(p.asm)||!p.cols.length)for(const q of[...p.in])part2(p,q);else if(p.in.size){const s=solids(p);for(const q of[...p.in])if(!asms.has(q.asm)||!q.cols.length||!inside(s,solids(q),.001))part2(p,q)}if(!p.in.size)embedded.delete(p)}}
+// Parts of one machine never push each other: they overlap wherever a pipe runs through a hub. Pieces that have just come apart get a moment to clear each other.
+let simT=0,kins=1,events;const kin=(a,b)=>{const k=a.kin&&a.kinT>simT?a.kin:b.kin&&b.kinT>simT?b.kin:kins++;a.kin=b.kin=k;a.kinT=b.kinT=simT+.7};
 export const body={h:-1}; // the player's collider: it stands on parts and nudges them, but must never squeeze them
-const hooks={filterContactPair(c1,c2){if(c1===body.h||c2===body.h)return null;const p=colMap.get(c1),q=colMap.get(c2);if(p&&q){const a=p.asm,b=q.asm;if(a===b||rootOf(a)===rootOf(b)||p.in?.has(q))return null}return RAPIER.SolverFlags.COMPUTE_IMPULSE},filterIntersectionPair:()=>true};
+const hooks={filterContactPair(c1,c2){if(c1===body.h||c2===body.h)return null;const p=colMap.get(c1),q=colMap.get(c2);if(p&&q){const a=p.asm,b=q.asm;if(a===b||rootOf(a)===rootOf(b)||a.kin&&a.kin===b.kin&&a.kinT>simT)return null}return RAPIER.SolverFlags.COMPUTE_IMPULSE},filterIntersectionPair:()=>true};
 // No single step may add much speed. A shove takes several steps, a glitch happens in one.
 const LV=4,AV=25,LMAX=80,AMAX=75;
-export function stepWorld(){overlaps();const l=[];
+export function stepWorld(){simT+=world.timestep;const l=[];
   for(const a of asms){if(a.body.isFixed())continue;const v=a.body.linvel(),w=a.body.angvel();l.push([a,Math.hypot(v.x,v.y,v.z),Math.hypot(w.x,w.y,w.z)])}
   world.step(events??=new RAPIER.EventQueue(true),hooks); // Rapier ignores hooks unless it is given an event queue
-  const easy=new Set();for(const a of asms)if(a.sunk)for(const t of tree(rootOf(a))){easy.add(t);for(const p of t.parts)for(const c of p.cols)world.contactPairsWith(c,k=>{const o=colMap.get(k.handle);if(o)easy.add(o.asm)})} // and whatever rests on something easing out of the ground
   for(const[a,v0,w0]of l){const b=a.body,v=b.linvel(),w=b.angvel(),s=Math.hypot(v.x,v.y,v.z),r=Math.hypot(w.x,w.y,w.z);
     if(!Number.isFinite(s+r)||!Number.isFinite(b.translation().y)){b.setTranslation(a.group.position,true);b.setRotation(a.group.quaternion,true);b.setLinvel({x:0,y:0,z:0},true);b.setAngvel({x:0,y:0,z:0},true);continue}
-    const calm=easy.has(a),m=calm?Math.max(1,v0+.2):Math.min(LMAX,v0*1.1+LV),n=calm?Math.max(3,w0+.5):Math.min(AMAX,w0*1.2+AV);if(s>m){const k=m/s;b.setLinvel({x:v.x*k,y:v.y*k,z:v.z*k},true)}if(r>n){const k=n/r;b.setAngvel({x:w.x*k,y:w.y*k,z:w.z*k},true)}}}
+    const m=Math.min(LMAX,v0*1.1+LV),n=Math.min(AMAX,w0*1.2+AV);if(s>m){const k=m/s;b.setLinvel({x:v.x*k,y:v.y*k,z:v.z*k},true)}if(r>n){const k=n/r;b.setAngvel({x:w.x*k,y:w.y*k,z:w.z*k},true)}}}
 export function machines(dt,onRocket){
   const sr=drive.seat&&rootOf(drive.seat.asm);let q,f,u,ax;if(sr){q=partPose(drive.seat).q;f=new V(0,0,-1).applyQuaternion(q);u=U.set(0,1,0).applyQuaternion(q);ax=new V().crossVectors(u,f);sr.wasDriven=true;sr.driven=clock}
   let ground=0,eng=0;if(sr)eng=tree(sr).reduce((n,a)=>n+a.parts.filter(p=>PARTS[p.id].engine).length,0);
