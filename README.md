@@ -49,6 +49,7 @@ A piece joins whatever it touches, and the label under the dot says what will ha
 - A wheel on a pipe: they spin together. If the pipe is fixed to a frame, it becomes an axle and turns in it.
 - A wheel on anything else, or a frame on top of an axle: turns freely.
 - A wheel on a pipe that sticks out of another wheel's side: rolls on its own, and has its own setting. If the other wheel lies flat, it steers with left and right.
+- A wheel lying flat or facing forwards with nothing rolling under it: spins with up and down, clockwise seen from above or from the front. It can be freed or given other arrows like any wheel.
 - On the engine's shaft (either end): driven. Start the engine, or sit in the seat and drive.
 
 ## Credits

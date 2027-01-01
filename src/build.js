@@ -249,7 +249,7 @@ export function stepWorld(){simT+=world.timestep;settle();const l=[];
     const slow=easy.has(a),m=slow?Math.max(1.2,v0*.97):Math.min(LMAX,v0*1.1+LV),n=slow?Math.max(2,w0*.97):Math.min(AMAX,w0*1.2+AV);if(s>m){const k=m/s;b.setLinvel({x:v.x*k,y:v.y*k,z:v.z*k},true)}if(r>n){const k=n/r;b.setAngvel({x:w.x*k,y:w.y*k,z:w.z*k},true)}}}
 export function machines(dt,onRocket){
   const sr=drive.seat&&rootOf(drive.seat.asm);let q,f,u,ax;if(sr){q=partPose(drive.seat).q;f=new V(0,0,-1).applyQuaternion(q);u=U.set(0,1,0).applyQuaternion(q);ax=new V().crossVectors(u,f);sr.wasDriven=true;sr.driven=clock}
-  let ground=0,eng=0;if(sr)eng=tree(sr).reduce((n,a)=>n+a.parts.filter(p=>PARTS[p.id].engine).length,0);
+  let ground=0,eng=0,sg=0;if(sr)eng=tree(sr).reduce((n,a)=>n+a.parts.filter(p=>PARTS[p.id].engine).length,0);
   for(const a of asms){const seated=!!sr&&rootOf(a)===sr,m=a.host?.motor,free=a.host?.own?.free,mOn=m&&!free&&(m.on||seated&&drive.f);
     for(const p of a.parts){const d=PARTS[p.id];if(!(d.lift||d.rocket||d.prop))continue;const on=d.lift||p.on||(seated&&!p.free&&((d.rocket?drive.boost:drive.up)||p.fire&&pressed(p.fire)>0))||d.prop&&mOn;p.run=on;if(!on)continue;
       const w=partPose(p);if(d.lift)D.set(0,d.lift,0);else D.set(0,d.rocket?1500:1050,0).applyQuaternion(w.q);if(d.rocket)onRocket(w.p,D);
@@ -258,10 +258,11 @@ export function machines(dt,onRocket){
     if(!a.host)continue;
     const X=T.copy(a.host.ax).applyQuaternion(a.host.part.asm.quat),j=a.host.joint,wp0=a.parts.find(p=>isW(p.id)&&Math.abs(axisOf(p.id,partPose(p).q).dot(X))>.9);
     const K=seated&&!free&&turnOf(a);
-    if(K){const W=new V(...K.turn.v).applyQuaternion(partPose(K).q),flat=!m&&Math.abs(X.dot(u))>.7,val=pressed(K.turn,wp0&&!flat?.4:1),rate=!wp0?10:flat?2.5:(eng?8+eng*3:2.6)/wheelR(wp0.id);
-      if(!val&&m?.on)motor(j,10,40);else motor(j,(W.dot(X)<0?-1:1)*val*rate,(val?(flat||eng?60:m?40:18):flat?60:10));a.body.wakeUp();continue}
+    if(K){const W=new V(...K.turn.v).applyQuaternion(partPose(K).q),flat=!m&&Math.abs(X.dot(u))>.7,val=pressed(K.turn,wp0&&!flat?.4:1),show=flat&&wp0&&!rolls(a),rate=!wp0||show?10:flat?2.5:(eng?8+eng*3:2.6)/wheelR(wp0.id);
+      if(!val&&m?.on)motor(j,10,40);else motor(j,(W.dot(X)<0?-1:1)*val*rate,(val?(show?40:flat||eng?60:m?40:18):flat&&!show?60:10));a.body.wakeUp();continue}
     if(!wp0&&!m?.on&&a.wheels.some(w=>w.host.own.apart)){motor(j,0,1e6);if(seated)a.body.wakeUp();continue} // a held axle: its wheels turn on it one by one
     if(free){motor(j,0,0);if(seated){if(wp0)ground++;a.body.wakeUp()}}
+    else if(seated&&wp0&&(sg=spinner(a,X,u,ax))){const fast=!m&&Math.abs(X.dot(u))<=.7,go=m?.on?1:drive.f;motor(j,sg*go*(fast?(eng?8+eng*3:2.6)/wheelR(wp0.id):10),go?(fast?(eng?60:18):40):10);a.body.wakeUp();const b=a.host.part.asm.body;if(!b.isFixed())b.wakeUp()}
     else if(seated&&wp0&&!m&&Math.abs(X.dot(u))>.7){const r=rolls(a);if(r){const up=X.dot(u)<0?-1:1,c=sr.body.worldCom(),fr=(a.pos.x-c.x)*f.x+(a.pos.z-c.z)*f.z<0?-1:1,W=axisOf(r.id,partPose(r).q),G=ax.clone().applyAxisAngle(u,-drive.s*.5*fr);let e=Math.atan2(X.dot(new V().crossVectors(W,G)),W.dot(G));if(e>Math.PI/2)e-=Math.PI;if(e<-Math.PI/2)e+=Math.PI;motor(j,Math.max(-5,Math.min(5,e*9)),60);a.body.wakeUp()}else motor(j,0,.4)}
     else if(seated&&wp0&&(drive.f||!m?.on)){const s=X.dot(ax),sp=(eng?8+eng*3:2.6)*drive.f;motor(j,s*sp/wheelR(wp0.id),(Math.abs(s)>.3?(drive.f?(eng?60:18):10):0));if(a.pos.y<wheelR(wp0.id)+.35||Math.abs(sr.body.linvel().y)<.4)ground++;a.body.wakeUp()}
     else if(mOn){motor(j,10*(m.on?1:drive.f),40);a.body.wakeUp();const b=a.host.part.asm.body;if(!b.isFixed())b.wakeUp()}
@@ -271,10 +272,16 @@ export function machines(dt,onRocket){
 // what the driver's seat controls: [{name,kind:'wheel'|'shaft'|'rocket'|'prop'|'engine',p}]. p.free means disconnected.
 const wheelsOf=a=>a.parts.filter(x=>isW(x.id)),hingeX=a=>a.host.ax.clone().applyQuaternion(a.host.part.asm.quat);
 const rolls=a=>{const X=hingeX(a);return tree(a).slice(1).flatMap(wheelsOf).find(w=>Math.abs(axisOf(w.id,partPose(w).q).dot(X))<.3)}; // the wheel that a swivel steers
-const swivel=a=>!a.host.motor&&Math.abs(hingeX(a).dot(U.set(0,1,0).applyQuaternion(rootOf(a).quat)))>.7;
+const upOf=a=>{const r=rootOf(a),s=drive.seat&&rootOf(drive.seat.asm)===r?drive.seat:tree(r).flatMap(b=>b.parts).find(p=>PARTS[p.id].seat),v=new V(0,1,0);return s?v.applyQuaternion(partPose(s).q):v};
+const steering=(a,u)=>!a.host.motor&&Math.abs(hingeX(a).dot(u))>.7&&!!rolls(a);
+const swivel=a=>steering(a,upOf(a));
+// A wheel that lies flat or faces forwards can't roll the machine along, so when it's connected it simply spins. Which way about its hinge the up arrow turns it (clockwise
+// from above, or from outside), or 0 for wheels that roll or steer. left and up are the driver's.
+function spinner(a,X,up,left){const m=a.host.motor,f=X.dot(up);if(Math.abs(f)>.7)return m?1:rolls(a)?0:-Math.sign(f);if(Math.abs(X.dot(left))>.3)return 0;
+  for(let b=a.host.part.asm;b.host;b=b.host.part.asm)if(steering(b,up))return 0;return m?1:wp(a.host.own).p.sub(wp(a.host.part).p).dot(X)<0?1:-1}
 const shaftOf=w=>[...w.links].find(n=>PARTS[n.id].shaft&&threaded(wp(n),wp(w)));
 const ownPart=(w,last)=>{const a=w.asm,s=shaftOf(w);if(!a.host||!s||!last&&wheelsOf(a).length<2)return null;const g=islands(a.parts,s).find(c=>c.includes(w));return g.some(x=>x!==w&&isW(x.id))?null:[s,g]}; // can this wheel be let go from an axle it shares?
-export function driven(p){const a=p.asm;if(!a.host||!a.host.motor&&(!wheelsOf(a).length||swivel(a)&&!rolls(a)))return null;return isW(p.id)&&ownPart(p)?p:a.host.own}
+export function driven(p){const a=p.asm;if(!a.host||!a.host.motor&&(!wheelsOf(a).length))return null;return isW(p.id)&&ownPart(p)?p:a.host.own}
 export const isFree=p=>!!(p.free||p.asm.host?.own.free);
 export const steers=p=>!!p.asm.host&&swivel(p.asm);
 function letSpin(w,last){const o=ownPart(w,last);if(!o)return false;const[s,g]=o,a=w.asm,W=partPose(w);if(g.includes(a.host.own))a.host.own=s;for(const x of g)if(x.links.delete(s))s.links.delete(x);w.free=true;splitUp(a);hang(w.asm,s,W.p,axisOf(w.id,W.q),null,w);return true}
@@ -291,21 +298,21 @@ export function bind(c,key,val,seat){let u=c.p;if(c.kind==='rocket'||c.kind==='p
   if(isW(u.id)&&ownPart(u)&&wheelsOf(u.asm).every(w=>ownPart(w,1))){const s=shaftOf(u),was=u.asm.host.own.free;u.asm.host.own.free=false;for(const w of wheelsOf(u.asm)){const f=was||w.free;letSpin(w,1);w.free=f}for(const w of onAxle(s))w.apart=true;
     const pa=s.asm,h=pa.host?.part;if(h&&pa.parts.length===1){unhost(pa);link(s,h);mergeInto(h.asm,pa)}} // the pipe stops turning and its wheels turn on it
   if(!u.turn){const v=c.v.clone().applyQuaternion(partPose(u).q.invert());u.turn={v:v.toArray(),u:c.def,d:-c.def,l:0,r:0}}
-  u.turn[key]=val;u.free=false;u.asm.host.own.free=false;if(val&&(key==='l'||key==='r')&&/wheel|swivel/.test(c.kind))seat.nosteer=true;bump(u.asm)}
+  u.turn[key]=val;u.free=false;u.asm.host.own.free=false;if(val&&(key==='l'||key==='r')&&/wheel|swivel/.test(c.kind)&&!c.flat)seat.nosteer=true;bump(u.asm)}
 export function unbind(c,seat){const u=c.p;u.fire=null;if(u.asm.host)for(const p of u.asm.parts)p.turn=null;
   if(u.apart){const s=u.asm.host.part,l=onAxle(s);if(!l.some(w=>w.turn)){for(const w of l)w.apart=false;if(!onHinge(s)&&canAxle(s)){const fr=l.filter(w=>w.free);for(const w of l)w.free=false;motorise(axleize(s).host.part.asm);for(const w of fr)letSpin(w)}
     else for(const w of l){w.apart=false;if(w.free||!s.asm.host)continue;unhost(w.asm);link(w,s);mergeInto(s.asm,w.asm)}}}
   if(!tree(rootOf(seat.asm)).some(a=>a.parts.some(p=>p.turn&&(p.turn.l||p.turn.r))))seat.nosteer=false;bump(rootOf(seat.asm))}
 export function controls(seat){const w=partPose(seat),qi=w.q.clone().invert(),at=p=>partPose(p).p.sub(w.p).applyQuaternion(qi),out=[];
-  for(const a of tree(rootOf(seat.asm))){if(a.parts.length&&driven(a.parts.find(x=>!isW(x.id))||a.parts[0])){const ws=wheelsOf(a),one=ws.filter(x=>ownPart(x)),rest=ws.filter(x=>!one.includes(x)),K=swivel(a)?'swivel':'wheel';for(const x of one)out.push({kind:K,p:x,c:at(x),n:K,free:isFree(x)});
-      if(rest.length||!ws.length){const c=new V(),l=rest.length?rest:[a.host.own];for(const x of l)c.addScaledVector(at(x),1/l.length);out.push({kind:rest.length?K:'shaft',p:a.host.own,c,n:rest.length>1?'axle':rest.length?K:'Motor shaft',free:isFree(a.host.own)})}}
+  for(const a of tree(rootOf(seat.asm))){if(a.parts.length&&driven(a.parts.find(x=>!isW(x.id))||a.parts[0])){const ws=wheelsOf(a),one=ws.filter(x=>ownPart(x)),rest=ws.filter(x=>!one.includes(x)),K=swivel(a)?'swivel':'wheel',flat=K==='wheel'&&Math.abs(hingeX(a).dot(U.set(0,1,0).applyQuaternion(w.q)))>.7,N=flat?'flat wheel':K;for(const x of one)out.push({kind:K,flat,p:x,c:at(x),n:N,free:isFree(x)});
+      if(rest.length||!ws.length){const c=new V(),l=rest.length?rest:[a.host.own];for(const x of l)c.addScaledVector(at(x),1/l.length);out.push({kind:rest.length?K:'shaft',flat:flat&&!!rest.length,p:a.host.own,c,n:rest.length>1&&!flat?'axle':rest.length?N:'Motor shaft',free:isFree(a.host.own)})}}
     for(const p of a.parts){const d=PARTS[p.id];if(d.rocket||d.prop||d.engine)out.push({kind:d.rocket?'rocket':d.prop?'prop':'engine',p,c:at(p),n:d.rocket?'Rocket':d.prop?'Propeller':'Engine',free:!!p.free})}}
   const W=out.filter(o=>o.kind==='wheel'||o.kind==='swivel'),mid=new V();for(const o of W)mid.addScaledVector(o.c,1/W.length);
   for(const o of W){const z=o.c.z-mid.z,x=o.c.x-mid.x;o.name=[z<-.2?'Front':z>.2?'Rear':'',o.n==='axle'?'':x<-.2?'left':x>.2?'right':'',o.n].filter(Boolean).join(' ');o.name=o.name[0].toUpperCase()+o.name.slice(1)}
   const left=new V(-1,0,0).applyQuaternion(w.q),up=new V(0,1,0).applyQuaternion(w.q);
   for(const o of out){const a=o.p.asm;if(o.kind==='engine'||!a.host||o.kind==='rocket'||o.kind==='prop'){o.keys=o.p.fire;continue}
-    const K=turnOf(a),X=hingeX(a);if(K){o.keys=K.turn;o.v=new V(...K.turn.v).applyQuaternion(partPose(K).q)}else o.v=X.multiplyScalar(o.kind==='swivel'?Math.sign(X.dot(up)):(X.dot(left)*(o.c.x<=-.05?1:-1)<0?-1:1));
-    const g=o.v.dot(left);o.roll=o.kind==='wheel'&&Math.abs(g)>.5?Math.sign(g):0;o.def=o.kind==='wheel'?o.roll:o.kind==='shaft'&&a.host.motor?Math.sign(o.v.dot(hingeX(a))):0}
+    const K=turnOf(a),X=hingeX(a),H=X.clone(),sp=o.kind==='wheel'?spinner(a,X,up,left):0;if(K){o.keys=K.turn;o.v=new V(...K.turn.v).applyQuaternion(partPose(K).q)}else o.v=X.multiplyScalar(o.kind==='swivel'||o.flat?Math.sign(X.dot(up)):sp?(wp(a.host.own).p.sub(wp(a.host.part).p).dot(X)<0?-1:1):(X.dot(left)*(o.c.x<=-.05?1:-1)<0?-1:1));
+    const g=o.v.dot(left);o.roll=o.kind==='wheel'&&Math.abs(g)>.5?Math.sign(g):0;o.def=sp?sp*Math.sign(o.v.dot(H)):o.kind==='wheel'?o.roll:o.kind==='shaft'&&a.host.motor?Math.sign(o.v.dot(hingeX(a))):0}
   const n={};for(const o of out){o.name??=o.n;n[o.name]=(n[o.name]||0)+1}const k={};for(const o of out)if(n[o.name]>1){const b=o.name;k[b]=(k[b]||0)+1;o.name=b+' '+k[b]}
   const ord=['wheel','swivel','shaft','engine','rocket','prop'];return out.sort((a,b)=>ord.indexOf(a.kind)-ord.indexOf(b.kind)||a.name.localeCompare(b.name))}
 export const markAll=()=>{for(const a of asms)a.mark()};
