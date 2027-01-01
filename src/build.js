@@ -258,7 +258,7 @@ const turnOf=a=>a.host&&(a.host.own.turn?a.host.own:a.parts.find(p=>p.turn));
 // p.ok holds the exceptions: the two halves of a joint, pipes in hubs, and pieces an older save already had inside each other.
 let simT=0,kins=1,events;const kin=(a,b)=>{const k=a.kin&&a.kinT>simT?a.kin:b.kin&&b.kinT>simT?b.kin:kins++;a.kin=b.kin=k;a.kinT=b.kinT=simT+.7};
 export const body={h:-1}; // the player's collider: it stands on parts and nudges them, but must never squeeze them
-const hooks={filterContactPair(c1,c2){if(c1===body.h||c2===body.h)return null;const p=colMap.get(c1),q=colMap.get(c2);if(p&&q){const a=p.asm,b=q.asm;if(a===b||p.ok?.has(q)||a.kin&&a.kin===b.kin&&a.kinT>simT)return null}return RAPIER.SolverFlags.COMPUTE_IMPULSE},filterIntersectionPair:()=>true};
+const hooks={filterContactPair(c1,c2){if(c1===body.h||c2===body.h)return null;const p=colMap.get(c1),q=colMap.get(c2);if(p&&q){const a=p.asm,b=q.asm;if(a===b||p.ok?.has(q)||p.esc?.has(q)||a.kin&&a.kin===b.kin&&a.kinT>simT)return null}return RAPIER.SolverFlags.COMPUTE_IMPULSE},filterIntersectionPair:()=>true};
 // No single step may add much speed. A shove takes several steps, a glitch happens in one.
 const LV=1,AV=15,LMAX=80,AMAX=75;
 const solids=p=>{const w=partPose(p);return colsOf(p.id,p.dim,p.at).map((d,i)=>({c:p.cols[i].shape,p:new V(...d.p).applyQuaternion(w.q).add(w.p),q:w.q.clone().multiply(shapeQ(d)),r:d.s==='b'?Math.hypot(...d.h):Math.hypot(d.h/2,d.r)}))};
@@ -314,13 +314,27 @@ const along1=(c,p)=>{const h=c.host,b=h.part.asm,q=b.quat,d=c.pos.sub(h.lp.clone
 function passive(p){const hs=servoHinges(p),D=PARTS[p.id].disc;if(!hs.length){p.at*=.9;if(Math.abs(p.at)<1e-3)p.at=0;return} // springs, turntables and ball joints move by themselves
   if(D.ball)return;if(D.slide){p.at=along1(hs[0],p);return}hs.forEach((c,i)=>{const a=hingeAng(c,p);if(!i)p.at=a;motor(c.host.joint,0,.05)})}
 const hingeAng=(c,p)=>{const h=c.host,r=h.part.asm.quat.invert().multiply(c.quat),n=2*Math.atan2(r.x*h.ax.x+r.y*h.ax.y+r.z*h.ax.z,r.w),d=n-h.rel;h.rel+=Math.atan2(Math.sin(d),Math.cos(d));return h.ang=h.off+(c===p.asm?-1:1)*h.rel};
+// A strong servo can push its arm right into another part of its own machine, and then it is wedged: neither button moves it. So it stops when
+// its arm starts to sink in, goes back to where it was last clear, and if even that is blocked, the two parts let go of each other until they are apart.
+const freed=new Set(); // pairs [a, b] that are letting go of each other
+const sunkIn=(a,b)=>{let d=1;world.contactPair(a,b,m=>{for(let i=0;i<m.numContacts();i++)d=Math.min(d,m.contactDist(i))});return d};
+function letGoOf(dt){if(!freed.size||(freed.t=(freed.t||0)+dt)<.04)return;freed.t=0;for(const x of freed){const[a,b]=x;if(asms.has(a.asm)&&asms.has(b.asm)&&a.cols.length&&b.cols.length&&a.asm!==b.asm&&gap(solids(a),solids(b),.01)<.003)continue;a.esc?.delete(b);b.esc?.delete(a);freed.delete(x)}}
+function ownTouch(p,hs,dt){ // sets p.stop: the way it can't go on (1, -1 or 0)
+  const arm=new Set(hs.flatMap(tree)),root=rootOf(p.asm);let d=1;const in_=[];
+  for(const a of arm)for(const x of a.parts)for(const c of x.cols)world.contactPairsWith(c,o=>{const y=colMap.get(o.handle);if(!y||arm.has(y.asm)||rootOf(y.asm)!==root)return;const k=sunkIn(c,o);if(k<d)d=k;if(k<-.008)in_.push([x,y])});
+  if(d>-.004){p.safe=p.at;p.stop=0;p.wedge=0;return}
+  if(d>-.012&&!p.stop)return;
+  if(!p.stop){p.safe??=p.at;p.stop=Math.sign(p.at-p.safe)||Math.sign(p.v)||1}
+  const back=Math.abs(p.at-p.safe);p.wedge=(p.wedge||0)+dt;if(p.wedge>.25&&in_.length){for(const[a,b]of in_)if(!a.esc?.has(b)){(a.esc??=new Set()).add(b);(b.esc??=new Set()).add(a);freed.add([a,b])}p.wedge=0;if(back<.02)p.stop=0}}
 function servo(p,seated,dt){ // p.at: how far the disc has turned, p.want: where it should be. Positive is counter-clockwise, looking at the disc.
   const lin=PARTS[p.id].lin,hs=servoHinges(p),o=p.sv,rate=(lin?LRATE:RATE)[o.speed],lim=lin?LREACH[Math.min(2,o.reach)]:REACH[o.reach],low=lin?0:-lim,u=lin?.12:1; // u: sizes in metres instead of radians
   hs.forEach((c,i)=>{const a=(lin?along1:hingeAng)(c,p);if(!i)p.at=a});
-  if(p.free){p.want=p.at;p.v=0;for(const c of hs)motor(c.host.joint,0,.3);return}
+  if(!Number.isFinite(p.at+p.want+p.v)){for(const c of hs)c.host.rel=0;p.at=p.want=hs.length?hs[0].host.off:0;p.v=0}
+  if(p.free){p.want=p.at;p.v=0;p.stop=0;for(const c of hs)motor(c.host.joint,0,.3);return}
   const val=seated&&p.fire?pressed(p.fire):0,home=!lin&&o.reach===3?Math.round(p.want/(2*Math.PI))*2*Math.PI:0;let go=val*rate;
   if(!val&&o.back)go=Math.max(-rate,Math.min(rate,(home-p.want)*6));
   const dv=14*dt*Math.max(u,rate);p.v+=Math.max(-dv,Math.min(dv,go-p.v));if(!val&&!o.back&&Math.abs(p.v)<dv)p.v=0;
+  if(hs.length&&(Math.abs(p.v)>1e-3||p.stop||p.stall))ownTouch(p,hs,dt);if(p.stop){if(p.v*p.stop>=0){p.v=0;p.want=p.safe-p.stop*.01*u}}
   p.want=Math.max(low,Math.min(lim,p.want+p.v*dt));if(p.want>=lim||p.want<=low)p.v=0;
   if(!hs.length){p.at=p.want;return}
   const slack=.2*u,at=p.want;p.want=Math.max(p.at-slack,Math.min(p.at+slack,p.want));p.stall=at!==p.want?Math.min(1,(p.stall||0)+dt*4):Math.max(0,(p.stall||0)-dt*4); // blocked: push, but don't wind up
@@ -330,7 +344,7 @@ const h0=c=>c.host.ang;
 export function machines(dt,onRocket){
   const sr=drive.seat&&rootOf(drive.seat.asm);let q,f,u,ax;if(sr){q=partPose(drive.seat).q;f=new V(0,0,-1).applyQuaternion(q);u=U.set(0,1,0).applyQuaternion(q);ax=new V().crossVectors(u,f);sr.wasDriven=true;sr.driven=clock}
   let ground=0,eng=0,sg=0;if(sr)eng=tree(sr).reduce((n,a)=>n+a.parts.filter(p=>PARTS[p.id].engine).length,0);
-  if(GEARS.size)gearSpeeds();
+  letGoOf(dt);if(GEARS.size)gearSpeeds();
   for(const a of asms){const seated=!!sr&&rootOf(a)===sr,m=a.host?.motor,sv=m&&PARTS[m.id].disc,G=turned.get(a),free=a.host?.own?.free,mOn=G?Math.abs(G.g.want?.[G.i]||0)>1:m&&!sv&&!free&&PARTS[m.id].engine&&(m.on||seated&&drive.f);
     for(const p of a.parts){const d=PARTS[p.id];if(d.servo)servo(p,seated,dt);else if(d.disc)passive(p);if(d.disc)moveFace(p);if(!(d.lift||d.rocket||d.prop))continue;const on=d.lift||p.on||(seated&&!p.free&&((d.rocket?drive.boost:drive.up)||p.fire&&pressed(p.fire)>0))||d.prop&&mOn;p.run=on;if(!on)continue;
       const w=partPose(p);if(d.lift)D.set(0,d.lift,0);else D.set(0,d.rocket?1500:1050,0).applyQuaternion(w.q);if(d.rocket)onRocket(w.p,D);
