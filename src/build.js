@@ -33,7 +33,7 @@ function moveFace(p){if(!PARTS[p.id].disc.slide||!p.cols[1]||Math.abs(p.at-(p.fa
 function makeMesh(p){const m=partMesh(p.id,p.dim,p.color);if(PARTS[p.id].light){p.on??=true;const l=new THREE.PointLight('#ffe9c0',p.on?6:0,9,1.8);l.position.set(0,.03,.25);m.add(l);p.light=l}return m}
 function drop(p){for(const c of p.cols){colMap.delete(c.handle);world.removeCollider(c,true)}p.cols=[];bump(p.asm);p.asm.group.remove(p.mesh);p.asm.parts.splice(p.asm.parts.indexOf(p),1)}
 export const partPose=p=>({p:p.lp.clone().applyQuaternion(p.asm.quat).add(p.asm.pos),q:p.asm.quat.multiply(p.lq)});
-const newPart=r=>({id:r.id,dim:r.dim||null,color:r.color||null,on:r.on,links:new Set(),pinned:!!r.pinned,free:!!r.free,apart:!!r.apart,nosteer:!!r.nosteer,turn:r.turn?{...r.turn}:null,fire:r.fire?{...r.fire}:null,...(r.tag&&{tag:r.tag}),...(PARTS[r.id].disc&&{at:r.at||0}),...(PARTS[r.id].servo&&{sv:{...SERVO,...(PARTS[r.id].lin&&{reach:2}),...r.sv},want:r.at||0,v:0})});
+const newPart=r=>({id:r.id,dim:r.dim||null,color:r.color||null,on:r.on,links:new Set(),pinned:!!r.pinned,free:!!r.free,apart:!!r.apart,nosteer:!!r.nosteer,...(r.stay&&{stay:1}),turn:r.turn?{...r.turn}:null,fire:r.fire?{...r.fire}:null,...(r.tag&&{tag:r.tag}),...(PARTS[r.id].disc&&{at:r.at||0}),...(PARTS[r.id].servo&&{sv:{...SERVO,...(PARTS[r.id].lin&&{reach:2}),...r.sv},want:r.want??r.at??0,v:0})});
 export const TORQUE=[10,25,50,100,200,400,800,1600,3200,0]; // newton metres, 0 is no limit
 const SERVO={reach:1,back:0,speed:1,torque:TORQUE.length-1};
 export function spawn(id,x,y,z,o={}){const a=new Asm(new V(x,y,z),o.q||new Q());attach(a,newPart({id,...o}),new V(),new Q());if(o.scrap)a.scrap=true;a.spawned=a.own=true;return a}
@@ -64,7 +64,7 @@ function splitUp(asm){ // after a removal: every disconnected island becomes its
 // --- blueprints: what you carry, copy and save
 // {parts:[{id,dim,p,q,l}], kids:[{h:host part,o:own part,a:anchor,x:axis,m:engine part,parts,kids}]}, all in the root's frame. Old saves have wheels:[{h,p,q}] instead of kids.
 const r4=v=>v.toArray().map(x=>+x.toFixed(4));
-export function capture(asm){const P0=asm.pos,Q0=asm.quat,qi=Q0.clone().invert();const go=a=>{const ix=new Map(a.parts.map((p,i)=>[p,i]));return{parts:a.parts.map(p=>{const w=partPose(p),l=a===asm?{p:p.lp,q:p.lq}:relT(P0,Q0,w.p,w.q);return{id:p.id,...(p.dim&&{dim:p.dim}),...(p.color&&{color:p.color}),...(p.on!==undefined&&{on:p.on}),p:r4(l.p),q:r4(l.q),l:[...p.links].filter(n=>ix.has(n)).map(n=>ix.get(n)),...(p.pinned&&{pinned:1}),...(p.free&&{free:1}),...(p.apart&&{apart:1}),...(p.nosteer&&{nosteer:1}),...(p.turn&&{turn:{...p.turn}}),...(p.fire&&{fire:{...p.fire}}),...(p.sv&&{sv:{...p.sv}}),...(p.at&&{at:+p.at.toFixed(4)}),...(p.tag&&{tag:p.tag})}}),wheels:[],
+export function capture(asm){const P0=asm.pos,Q0=asm.quat,qi=Q0.clone().invert();const go=a=>{const ix=new Map(a.parts.map((p,i)=>[p,i]));return{parts:a.parts.map(p=>{const w=partPose(p),l=a===asm?{p:p.lp,q:p.lq}:relT(P0,Q0,w.p,w.q);return{id:p.id,...(p.dim&&{dim:p.dim}),...(p.color&&{color:p.color}),...(p.on!==undefined&&{on:p.on}),p:r4(l.p),q:r4(l.q),l:[...p.links].filter(n=>ix.has(n)).map(n=>ix.get(n)),...(p.pinned&&{pinned:1}),...(p.free&&{free:1}),...(p.apart&&{apart:1}),...(p.nosteer&&{nosteer:1}),...(p.turn&&{turn:{...p.turn}}),...(p.fire&&{fire:{...p.fire}}),...(p.sv&&{sv:{...p.sv}}),...(p.at&&{at:+p.at.toFixed(4)}),...(p.sv&&Math.abs(p.want-p.at)>.01&&{want:+p.want.toFixed(4)}),...(p.stay&&{stay:1}),...(p.tag&&{tag:p.tag})}}),wheels:[],
   kids:joints(a).map(([w,h,A,X,m,own])=>({h:ix.get(h),o:w.parts.indexOf(own),a:r4(A.sub(P0).applyQuaternion(qi)),x:r4(X.applyQuaternion(qi)),...(ix.has(m)&&{m:ix.get(m)}),...(m&&w.parts.includes(m)&&{mo:w.parts.indexOf(m)}),...go(w)}))}};return go(asm)}
 function norm(bp){bp.kids??=[];for(const w of bp.wheels||[]){const h=bp.parts[w.h];if(!h)continue;const hq=new Q(...h.q),p=new V(...w.p).applyQuaternion(hq).add(new V(...h.p)),q=hq.multiply(new Q(...w.q));bp.kids.push({h:w.h,o:0,a:p.toArray(),x:new V(0,1,0).applyQuaternion(q).toArray(),parts:[{id:w.id,dim:w.dim,color:w.color,on:w.on,p:p.toArray(),q:q.toArray(),l:[]}],kids:[]})}bp.wheels=[];return bp}
 export const flat=bp=>{norm(bp);return[...bp.parts,...bp.kids.flatMap(flat)]};
@@ -79,7 +79,7 @@ function bpMesh(bp){const g=new THREE.Group();for(const r of flat(bp)){const m=p
 export const held={bp:null,mesh:null,pts:null,yaw:0,pose:0,hit:null,p:new V(),q:new Q(),dist:2.4,snap:false,adj:null,flip:false,plan:null};
 export function hold(bp){letGo();held.bp=bp;held.mesh=bpMesh(bp);held.pts=bpPoints(bp);held.pose=bp.pose||0;held.yaw=0;held.mesh.traverse(o=>{if(o.isMesh)o.castShadow=false});scene.add(held.mesh);held.fresh=true;const b=new THREE.Box3().setFromPoints(held.pts),s=b.getSize(new V());held.dist=Math.min(4.2,1.5+Math.max(s.x,s.z)*.42)}
 export const holdPart=r=>hold(single(r));
-export function letGo(){thaw();held.adj=null;held.fuse=null;held.fitK='';held.flip=false;held.plan=null;if(held.mesh)scene.remove(held.mesh);held.bp=held.mesh=null}
+export function letGo(){thaw();held.adj=null;held.lock=null;held.fuse=null;held.fitK='';held.flip=false;held.plan=null;if(held.mesh)scene.remove(held.mesh);held.bp=held.mesh=null}
 // --- fine adjustment: the piece stays exactly where it was and moves only when told to
 let ice=[];const freeze=l=>{ice=l.map(p=>p);for(const a of new Set(l.map(p=>p.asm)))a.body.setBodyType(RAPIER.RigidBodyType.Fixed,true)};
 const thaw=()=>{const l=ice;ice=[];for(const a of new Set(l.map(p=>p.asm)))if(asms.has(a)){a.fix();a.body.wakeUp()}};
@@ -87,7 +87,7 @@ export const STEPS=[[.01,5],[.05,15],[.25,45]];
 export function adjustHeld(){if(!held.bp||held.adj)return;held.adj={p:held.p.clone(),q:held.q.clone(),f:held.q.clone(),was:held.snap,from:false};held.snap=true}
 export function adjustPart(part){ // lift one part out of a build without letting the rest of it fall
   const w=partPose(part),pinned=part.pinned,rest=tree(rootOf(part.asm)).flatMap(a=>a.parts).filter(p=>p!==part);
-  const keep={free:part.free,turn:part.turn,fire:part.fire,nosteer:part.nosteer,...(part.sv&&{sv:part.sv}),...(part.at&&{at:part.at})},r=take(part);holdPart(r);Object.assign(held.bp.parts[0],keep);freeze(rest.filter(p=>asms.has(p.asm)));held.p.copy(w.p);held.q.copy(w.q);held.adj={p:w.p.clone(),q:w.q.clone(),f:w.q.clone(),from:true,pinned};held.snap=true}
+  const keep={free:part.free,turn:part.turn,fire:part.fire,nosteer:part.nosteer,...(part.sv&&{sv:part.sv}),...(part.at&&{at:part.at}),...(part.sv&&{want:part.want}),...(part.stay&&{stay:1})},r=take(part);holdPart(r);Object.assign(held.bp.parts[0],keep);freeze(rest.filter(p=>asms.has(p.asm)));held.p.copy(w.p);held.q.copy(w.q);held.adj={p:w.p.clone(),q:w.q.clone(),f:w.q.clone(),from:true,pinned};held.snap=true}
 export function stopAdjust(){thaw();held.adj=null}
 const UP=new V(0,1,0);
 export function nudge(id,step,right){const a=held.adj;if(!a)return;const[m,deg]=STEPS[step],r=nearestAxis(a.f,right,UP)||new V(1,0,0);r.y=0;r.normalize();const f=new V().crossVectors(UP,r),t=deg*Math.PI/180;
@@ -131,7 +131,10 @@ const ext=(pts,q,ax,off)=>{let a=1e9,b=-1e9;const t=new V();for(const p of pts){
 const nearestAxis=(q,want,n)=>{let best=null,bd=-1;for(const a of[new V(1,0,0),new V(0,1,0),new V(0,0,1)]){a.applyQuaternion(q);a.addScaledVector(n,-a.dot(n));if(a.length()<.7)continue;a.normalize();const d=a.dot(want);if(Math.abs(d)>bd){bd=Math.abs(d);best=d<0?a.negate():a}}return best};
 export function aim(o,d,right,dt,excl){ // position the held item each frame
   if(!held.bp)return;if(held.adj){const a=held.adj;held.p.copy(a.p);held.q.copy(a.q);held.snap=true;held.blocked=!fit(a.p,a.q);const k=held.fresh?1:1-Math.exp(-dt*30);held.fresh=false;held.mesh.position.lerp(a.p,k);held.mesh.quaternion.slerp(a.q,k);held.mesh.traverse(m=>{if(m.isMesh)m.material=held.blocked?NOROOM:held.fuse?.size?MELT:GHOST});return}
-  const hit=cast(o,d,4.8,excl);held.hit=hit;let P,R;const yawQ=new Q();
+  const key=held.yaw+'|'+held.pose+'|'+revs,L=held.lock;if(L&&L.key===key&&L.bp===held.bp&&o.distanceTo(L.o)<.012&&d.distanceTo(L.d)<.004){ // barely moved: keep the same spot, riding along with what it is on, instead of flipping between two that are equally good
+    const w=L.part&&partPose(L.part),q=w?w.q.clone().multiply(L.q):L.q,p=w?L.p.clone().applyQuaternion(w.q).add(w.p):L.p;
+    if(!w||w.p.distanceTo(L.w)<.06){held.p.copy(p);held.q.copy(q);let same=true;if(simT>L.t){L.t=simT+.4;same=!fit(p,q)===L.blocked}if(same)return show(dt)}}
+  held.lock=null;const hit=cast(o,d,4.8,excl);held.hit=hit;let P,R;const yawQ=new Q();
   if(PARTS[held.bp.parts[0].id].tie){held.snap=!!hit;held.blocked=false;held.p.copy(hit?hit.p.clone().addScaledVector(hit.n,.05):o.clone().addScaledVector(d,1.3).add(new V(0,-.25,0)));held.q.setFromUnitVectors(UP,hit?hit.n:UP);const k=held.fresh?1:1-Math.exp(-dt*22);held.fresh=false;held.mesh.position.lerp(held.p,k);held.mesh.quaternion.slerp(held.q,k);held.mesh.traverse(m=>{if(m.isMesh)m.material=m.userData.m});return}
   const isWheel=PARTS[held.bp.parts[0].id].wheel&&held.bp.parts.length===1;
   if(hit&&hit.col){let n=hit.n.clone();if(n.dot(d)>0)n.negate();const tp=hit.part,tw=tp&&partPose(tp);
@@ -148,7 +151,9 @@ export function aim(o,d,right,dt,excl){ // position the held item each frame
   if(held.snap&&held.onDisc)to=sunk(P,R)<=TOL?P.clone():null;else if(sl){const x=axisOf(held.bp.parts[0].id,R)||new V(1,0,0).applyQuaternion(R),b=held.bp.parts[0];to=slideRoom(P,R,x,1.1,p=>contacts(b.id,b.dim,p,R,.03).some(c=>c.o===held.hit.part))}else to=makeRoom(P,R);
   held.fuse=null;if(!to&&held.snap&&!held.onDisc){held.p.copy(P);held.q.copy(R);if(fit(P,R))to=P.clone()} // no room beside it, but it can melt into what is there
   held.blocked=!to;if(to){if(held.snap&&held.hit?.part&&to.distanceTo(P)>.01){const t=heldAt(to,R).flatMap(m=>contacts(m.id,m.dim,m.p,m.q,.03,null,m.at).map(c=>c.o));if(!t.includes(held.hit.part))held.hit={...held.hit,part:t[0]||null}}P=to}
-  held.p.copy(P);held.q.copy(R);const k=held.fresh?1:1-Math.exp(-dt*22);held.fresh=false;held.mesh.position.lerp(P,k);held.mesh.quaternion.slerp(R,k);
+  held.p.copy(P);held.q.copy(R);if(held.snap){const part=held.hit?.part||null,w=part&&partPose(part),l=w?relT(w.p,w.q,P,R):{p:P.clone(),q:R.clone()};held.lock={key,bp:held.bp,o:o.clone(),d:d.clone(),part,p:l.p,q:l.q,w:w?.p,blocked:held.blocked,t:simT+.4}}
+  show(dt)}
+function show(dt){const k=held.fresh?1:1-Math.exp(-dt*22);held.fresh=false;held.mesh.position.lerp(held.p,k);held.mesh.quaternion.slerp(held.q,k);
   held.mesh.traverse(m=>{if(m.isMesh)m.material=held.blocked?NOROOM:held.fuse?.size?MELT:held.snap?GHOST:m.userData.m});
 }
 // --- what does it touch, and so what does it join?
@@ -201,6 +206,7 @@ function decide(){ // {mode:'solid'|'spin'|'motor'|'pin'|'loose', tp:part it joi
     r=c.o.asm.host?{mode:'solid',tp:c.o.asm.host.part,me:c.me,drives:c.o}:{mode:'motor',under:1,tp:c.o,me:c.me,X:e.X,A:e.A,drives:c.o};break}
   if(!r)for(const c of all)if(threaded(mine[c.me],wp(c.o))&&!(r&&!r.tp.asm.host&&c.o.asm.host===null)){r={mode:'solid',tp:c.o,me:c.me,axle:1};if(c.o.asm.host)break}
   if(r?.axle&&isW(mine[r.me].id)&&!r.tp.asm.host&&(r.tp.pinned||r.tp.links.size&&!canAxle(r.tp)&&!r.tp.asm.parts.some(isWheelOn(r.tp)))){r={...r,mode:'spin',A:mine[r.me].p.clone(),X:axisOf(mine[r.me].id,mine[r.me].q)}}
+  if(r?.axle&&isW(mine[r.me].id)&&r.mode==='solid'&&fastPipe(r.tp,axisOf(mine[r.me].id,mine[r.me].q))&&!canAxle(r.tp))r={...r,mode:'spin',A:mine[r.me].p.clone(),X:axisOf(mine[r.me].id,mine[r.me].q)};
   let tp=r?r.tp:hit?.part;
   if(!r&&h.adj&&all.length){const s=[...all].sort((a,b)=>(!!h.fuse?.has(b.o)-!!h.fuse?.has(a.o))||(isW(a.o.id)-isW(b.o.id))||(!!a.o.asm.host-!!b.o.asm.host)||partPose(a.o).p.distanceTo(mine[a.me].p)-partPose(b.o).p.distanceTo(mine[b.me].p));tp=s[0].o}
   if(!r&&tp){const ci=all.find(c=>c.o===tp),me=ci?ci.me:near(hit?hit.p:partPose(tp).p),at=hit?hit.p.clone():mine[me].p.clone();
@@ -210,6 +216,11 @@ function decide(){ // {mode:'solid'|'spin'|'motor'|'pin'|'loose', tp:part it joi
     else r={mode:'solid',tp,me}}
   if(r&&h.flip){if(r.mode==='solid'){const m=mine[r.me],t=partPose(r.tp),X=axisOf(m.id,m.q)&&r.axle?axisOf(m.id,m.q):axisOf(r.tp.id,t.q)||axisOf(m.id,m.q)||(hit?hit.n.clone():new V(0,1,0).applyQuaternion(R)),o=axisOf(r.tp.id,t.q)?t.p:axisOf(m.id,m.q)?m.p:hit?hit.p:m.p,at=hit?hit.p:m.p;r={...r,mode:'spin',axle:0,X,A:o.clone().addScaledVector(X,at.clone().sub(o).dot(X))}}else r={mode:'solid',tp:r.tp,me:r.me,servo:0}}
   if(!r)r=spinner?{mode:'loose'}:{mode:'pin',me:hit?near(hit.p):0};r.all=all;r.mine=mine;r.air=!hit;return r}
+// A pipe that hangs on a servo, a spring or a shock can't turn in its mounting. So a wheel on it turns on the pipe, unless they share the same axis
+const fastPipe=(s,X)=>{const a=s.asm,m=a.host?.motor,D=m&&PARTS[m.id].disc;return!!D&&(!!D.ball||Math.abs(X.dot(hingeX(a)))<.9)};
+function rollers(root){for(const a of tree(root))for(const w of[...a.parts]){if(w.asm!==a||!isW(w.id)||w.stay||!a.host)continue;const s=shaftOf(w),W=partPose(w),X=axisOf(w.id,W.q);if(!s||!fastPipe(s,X))continue;
+  const base=islands(a.parts,w).find(c=>c.includes(s));if(a.host.own===w)a.host.own=s;if(!base.includes(a.host.own))continue;for(const n of[...w.links])if(base.includes(n)){w.links.delete(n);n.links.delete(w)}
+  splitUp(a);hang(w.asm,s,W.p,X,null,w)}}
 const isWheelOn=p=>w=>isW(w.id)&&threaded(wp(p),wp(w));
 export function preview(){if(!held.bp)return null;if(PARTS[held.bp.parts[0].id].tie)return{tie:1};const r=decide();held.plan=r;return{blocked:held.blocked,fuse:!held.blocked&&r.mode==='solid'&&!!held.fuse?.size,mode:r.mode,on:r.tp?.id,dim:r.tp?.dim,spins:!!r.tp&&(!!r.tp.asm.host||r.tp.asm.parts.some(p=>isW(p.id)))||r.mode==='solid'&&!!r.axle,can:!!r.tp&&!r.drives,air:r.air,drives:r.drives?.id,cog:!!r.cog,servo:r.servo&&r.mode==='motor'?(r.rev?r.mine[r.me].id:r.tp.id):null,gear:r.mode==='motor'&&!!PARTS[r.tp.id].gear||!!r.drives&&!!PARTS[r.mine[r.me].id].gear}}
 function axleize(p){ // a pipe fixed to a frame gets a wheel: from now on it turns in its mounting
@@ -225,7 +236,7 @@ function motorise(a){ // engines in a, and engines that a now sits against: anyt
   for(const e of a.parts.filter(p=>ports(p.id))){const eng=PARTS[e.id].engine,w=wp(e),cs=contacts(e.id,e.dim,w.p,w.q,.03,e);for(const o of new Set(cs.map(c=>c.o))){const l=new Set(cs.filter(c=>c.o===o).map(c=>c.hi));if(!axisOf(o.id,new Q()))continue;const at=portAt(w,l,wp(o));if(!at)continue;const c=o.asm;if(c===e.asm)continue;if(c.host){const hp=c.host.part;if(hp.asm!==e.asm&&!e.asm.host&&canMerge(hp.asm,e.asm)){link(e,hp);mergeInto(hp.asm,e.asm)}if(hp.asm===e.asm&&(eng||c.host.part===e))c.host.motor=eng||!c.host.motor?e:c.host.motor}else if(!c.pinned&&rootOf(c)!==rootOf(e.asm))hang(c,e,at.A,at.X,e,o)}}}
 const discPairs=(all,ps)=>{const out=[],seen=new Set();for(const c of all){const k=c.me+':'+c.o.cols[0]?.handle;if(seen.has(k))continue;seen.add(k);const l=all.filter(x=>x.me===c.me&&x.o===c.o);if(PARTS[c.o.id].disc&&onDisc(l.map(x=>x.oi)))out.push([c.o,c.o,ps[c.me]]);else if(PARTS[ps[c.me].id].disc&&onDisc(l.map(x=>x.hi)))out.push([ps[c.me],c.o,ps[c.me]])}return out}; // [servo, the other machine's part, my part]
 export function place(fasten,vel){ // returns 'fixed' | 'spin' | 'motor' | 'air' | 'loose'
-  const h=held,bp=h.bp,adj=h.adj,d=fasten?decide():{mode:'loose'},a=build(bp,h.p.clone(),h.q.clone());letGo();
+  const h=held,bp=h.bp,adj=h.adj,stiff=h.flip,d=fasten?decide():{mode:'loose'},a=build(bp,h.p.clone(),h.q.clone());letGo();
   if(d.mode==='loose'){if(vel)for(const b of tree(a))b.body.setLinvel(vel,true);return'loose'}
   const me=a.parts[d.me],tp=d.tp,hits=d.all.map(c=>[a.parts[c.me],c.o,c.oi]),faces=discPairs(d.all,a.parts).filter(f=>d.mode!=='solid'||!(a.parts[d.me]===f[2]&&f[1]===d.tp));let A=a,out='fixed';
   if(d.mode==='pin'||adj?.pinned&&!tp?.asm.host&&d.mode==='solid')me.pinned=true;
@@ -241,6 +252,7 @@ export function place(fasten,vel){ // returns 'fixed' | 'spin' | 'motor' | 'air'
     if(O.host||O.parts.some(x=>isW(x.id))||!canMerge(p.asm,O))continue;link(p,o);const P0=p.asm;A=P0.host||P0.parts.length>=O.parts.length?mergeInto(P0,O):mergeInto(O,P0)}
   for(const[s,o,p]of faces){const t=s===p?o:p;if(rootOf(s.asm)===rootOf(t.asm))continue;const{A:F,X}=disc(wp(s)),free=b=>!b.host&&!b.pinned;if(!free(t.asm)&&!free(s.asm)){const b=[t.asm,s.asm].filter(b=>!b.host).sort((m,n)=>m.parts.length-n.parts.length)[0];if(b){b.parts.forEach(q=>q.pinned=false);b.fix()}} // both pinned in place: the servo holds the smaller one from now on
     if(!t.asm.host&&!t.asm.pinned)hang(t.asm,s,F,X,s,t);else if(!s.asm.host&&!s.asm.pinned)hang(s.asm,t,F,X,s,s);else continue;if(out==='fixed')out='servo'}
+  if(stiff&&d.mode==='solid')for(const p of[me,tp])if(isW(p.id))p.stay=1;rollers(rootOf(me.asm));
   A=me.asm;A.fix();A.sync(true);motorise(A);A=me.asm;A.fix();if(d.drives)out='motor';for(const b of tree(rootOf(me.asm)))b.body.wakeUp();
   return d.mode==='pin'?(A.parts.length===1&&adj?'air':'fixed'):out}
 export function take(part){ // pull one part off whatever it belongs to
@@ -280,9 +292,13 @@ const allow=(p,q)=>{(p.ok??=new Set()).add(q);(q.ok??=new Set()).add(p)};
 const round=(p,a)=>{const w=partPose(p),x=axisOf(p.id,w.q);return!!a.host&&!!x&&sameLine(a.pos,a.host.ax.clone().applyQuaternion(a.host.part.asm.quat),w.p,x,.03)}; // spins about its own middle, so it only ever rubs
 function jammed(a){if(a.body.isFixed())return false;const ra=rootOf(a);return a.parts.some(p=>solids(p).some((s,i)=>{let bad=false;world.intersectionsWithShape(s.p,s.q,s.c,k=>{const o=colMap.get(k.handle);if(k.handle===body.h||o&&(rootOf(o.asm)===ra||fits(wp(p),i,wp(o),o.cols.findIndex(x=>x.handle===k.handle))))return true;const h=k.contactShape(s.c,s.p,s.q,0);if(h&&h.distance<-.006){bad=true;if(o)rootOf(o.asm).jam=simT+.4}return true});return bad}))}
 let sinceJam=0;
+// What sits between a servo and the ground is often tiny next to the machine resting on it, and the solver then lets it twist. These pieces get extra
+// resistance to turning (no extra weight), so the servo really holds them. Wheels that roll are left alone.
+const steady=(a,under=false)=>{const m=a.host?.motor;a.under=under=under||!!m&&!!PARTS[m.id].servo&&!PARTS[m.id].lin;const I=under&&!isW(a.host.own.id)?.5:0;if((a.extra||0)!==I){a.extra=I;a.body.setAdditionalMassProperties(I?1e-4:0,{x:0,y:0,z:0},{x:I,y:I,z:I},{x:0,y:0,z:0,w:1},true)}for(const w of a.wheels)steady(w,under)};
 function settle(){ // after any change: which parts of a machine belong together, and is anything stuck inside something else?
   if(moved.size){const roots=new Set(),S=new Map(),of=p=>{let v=S.get(p);if(!v)S.set(p,v=solids(p));return v};for(const a of moved)if(asms.has(a)){roots.add(rootOf(a))}moved.clear();
     for(const r of roots)if(tree(r).filter(jammed).length)r.jam=simT+.4;
+    for(const r of roots){steady(r);r.seat=tree(r).some(a=>a.parts.some(p=>PARTS[p.id].seat))}
     for(const r of roots){const t=tree(r);for(const c of t)if(c.host){allow(c.host.part,c.host.own);const m=c.host.motor;if(m){const ride=PARTS[m.id].disc&&(PARTS[m.id].disc.slide||PARTS[m.id].disc.ball);for(const p of c.parts)if(p!==m&&(ride||round(p,c)))allow(m,p);if(ride&&m.asm===c)for(const p of c.host.part.asm.parts)allow(m,p)}}
       for(let i=0;i<t.length;i++)for(let j=i+1;j<t.length;j++)for(const p of t[i].parts)for(const q of t[j].parts){if(p.ok?.has(q))continue;const g=gap(of(p),of(q),.01);if(g<-.006||g<.01&&(round(p,t[i])||round(q,t[j])))allow(p,q)}}}
   if((sinceJam+=world.timestep)>.1){sinceJam=0;for(const a of asms)if(a.jam&&!a.host){if(tree(a).filter(jammed).length)a.jam=simT+.4;else if(a.jam<simT)a.jam=0}}}
@@ -345,17 +361,22 @@ function servo(p,seated,dt){ // p.at: how far the disc has turned, p.want: where
   const lin=PARTS[p.id].lin,hs=servoHinges(p),o=p.sv,rate=(lin?LRATE:RATE)[o.speed],lim=lin?LREACH[Math.min(2,o.reach)]:REACH[o.reach],low=lin?0:-lim,u=lin?.12:1; // u: sizes in metres instead of radians
   hs.forEach((c,i)=>{const a=(lin?along1:hingeAng)(c,p);if(!i)p.at=a});
   if(!Number.isFinite(p.at+p.want+p.v)){for(const c of hs)c.host.rel=0;p.at=p.want=hs.length?hs[0].host.off:0;p.v=0}
-  if(p.free){p.want=p.at;p.v=0;p.stop=0;p.still=null;for(const c of hs)motor(c.host.joint,0,.3);return}
+  if(p.free){p.want=p.at;p.v=0;p.stop=0;p.still=null;for(const c of hs){if(!lin)brace(c,null);motor(c.host.joint,0,.3)}return}
   const val=seated&&p.fire?pressed(p.fire):0,home=!lin&&o.reach===3?Math.round(p.want/(2*Math.PI))*2*Math.PI:0;let go=val*rate;
   if(!val&&o.back)go=Math.max(-rate,Math.min(rate,(home-p.want)*6));
   const dv=14*dt*Math.max(u,rate);p.v+=Math.max(-dv,Math.min(dv,go-p.v));if(!val&&!o.back&&Math.abs(p.v)<dv)p.v=0;
-  if(hs.length&&(val||Math.abs(p.v)>1e-3||p.stop||p.stall))ownTouch(p,hs,dt,val,u);if(p.stop){if(p.v*p.stop>=0){p.v=0;p.want=p.safe-p.stop*.01*u}}
+  const told=val||Math.abs(p.v)>1e-3;if(hs.length&&told)ownTouch(p,hs,dt,val,u);else p.stop=0;if(p.stop){if(p.v*p.stop>=0){p.v=0;p.want=p.safe-p.stop*.01*u}}
   p.want=Math.max(low,Math.min(lim,p.want+p.v*dt));if(p.want>=lim||p.want<=low)p.v=0;
   if(!hs.length){p.at=p.want;return}
-  const slack=.2*u,at=p.want;p.want=Math.max(p.at-slack,Math.min(p.at+slack,p.want));p.stall=at!==p.want?Math.min(1,(p.stall||0)+dt*4):Math.max(0,(p.stall||0)-dt*4); // blocked: push, but don't wind up
+  const slack=.2*u,off=Math.abs(p.want-p.at)>slack;if(told)p.want=Math.max(p.at-slack,Math.min(p.at+slack,p.want)); // while nobody presses anything it remembers where it was told to be, however far it gets pushed
+  p.stall=off?Math.min(1,(p.stall||0)+dt*4):Math.max(0,(p.stall||0)-dt*4); // blocked: push, but don't wind up
   const most=(TORQUE[o.torque]||FULL)*(lin?10:1)/hs.length; // the motor is stiff and only this limits it: a soft one pushes in proportion to the weight it turns, so a light pipe couldn't steer a loaded wheel
-  for(const c of hs){const e=p.want-h0(c,p),s=c===p.asm?-1:1;motor(c.host.joint,s*Math.max(-rate-u,Math.min(rate+u,p.v+e*14)),STIFF,most);if(Math.abs(p.v)>1e-3||Math.abs(e)>.03*u){c.body.wakeUp();const b=c.host.part.asm.body;if(!b.isFixed())b.wakeUp()}}}
+  for(const c of hs){const e=p.want-h0(c,p),s=c===p.asm?-1:1;if(!lin)brace(c,o.torque===TORQUE.length-1?s*e:null);motor(c.host.joint,s*Math.max(-rate-u,Math.min(rate+u,p.v+e*14)),STIFF,most);if(Math.abs(p.v)>1e-3||Math.abs(e)>.03*u){c.body.wakeUp();const b=c.host.part.asm.body;if(!b.isFixed())b.wakeUp()}}}
 const h0=c=>c.host.ang;
+// A servo at full strength has a hard stop on both sides: it can go towards its target but nothing can push it any further off. go: how far it still has to turn, null for no stop.
+function brace(c,go){const h=c.host,at=Math.atan2(Math.sin(h.rel),Math.cos(h.rel));let a=-Math.PI,b=Math.PI;if(go!==null&&Math.abs(at)<2.9&&Math.abs(at+go)<3.05){a=at+Math.min(0,go)-.004;b=at+Math.max(0,go)+.004}
+  if(!h.lim&&a===-Math.PI||h.lim&&Math.abs(h.lim[0]-a)+Math.abs(h.lim[1]-b)<2e-4)return;h.lim=[a,b];h.joint.setLimits(a,b)}
+const brake=(a,X)=>{const v=a.body.angvel(),h=a.host.part.asm.body.angvel();Math.abs((v.x-h.x)*X.x+(v.y-h.y)*X.y+(v.z-h.z)*X.z)<1?motor(a.host.joint,0,STIFF,STEER):motor(a.host.joint,0,10)};
 export function machines(dt,onRocket){
   const sr=drive.seat&&rootOf(drive.seat.asm);let q,f,u,ax;if(sr){q=partPose(drive.seat).q;f=new V(0,0,-1).applyQuaternion(q);u=U.set(0,1,0).applyQuaternion(q);ax=new V().crossVectors(u,f);sr.wasDriven=true;sr.driven=clock}
   let ground=0,eng=0,sg=0;if(sr)eng=tree(sr).reduce((n,a)=>n+a.parts.filter(p=>PARTS[p.id].engine).length,0);
@@ -375,8 +396,10 @@ export function machines(dt,onRocket){
     if(free){motor(j,0,0);if(seated){if(wp0)ground++;a.body.wakeUp()}}
     else if(seated&&wp0&&(sg=spinner(a,X,u,ax))){const fast=!m&&Math.abs(X.dot(u))<=.7,go=m?.on?1:drive.f;motor(j,sg*go*(fast?(eng?8+eng*3:2.6)/wheelR(wp0.id):10),go?(fast?(eng?60:18):40):10);a.body.wakeUp();const b=a.host.part.asm.body;if(!b.isFixed())b.wakeUp()}
     else if(seated&&wp0&&!m&&Math.abs(X.dot(u))>.7){const r=rolls(a);if(r){const up=X.dot(u)<0?-1:1,c=sr.body.worldCom(),fr=(a.pos.x-c.x)*f.x+(a.pos.z-c.z)*f.z<0?-1:1,W=axisOf(r.id,partPose(r).q),G=ax.clone().applyAxisAngle(u,-drive.s*.5*fr);let e=Math.atan2(X.dot(new V().crossVectors(W,G)),W.dot(G));if(e>Math.PI/2)e-=Math.PI;if(e<-Math.PI/2)e+=Math.PI;motor(j,Math.max(-5,Math.min(5,e*9)),STIFF,STEER);a.body.wakeUp()}else motor(j,0,.4)}
+    else if(seated&&wp0&&!m&&!drive.f&&!drive.s&&!a.under){brake(a,X);if(a.pos.y<wheelR(wp0.id)+.35)ground++} // standing still: hold it there
     else if(seated&&wp0&&(drive.f||!m?.on)){const s=X.dot(ax),sp=(eng?8+eng*3:2.6)*drive.f;motor(j,s*sp/wheelR(wp0.id),(Math.abs(s)>.3?(drive.f?(eng?60:18)*grunt(wp0.id,a):10):0));if(a.pos.y<wheelR(wp0.id)+.35||Math.abs(sr.body.linvel().y)<.4)ground++;a.body.wakeUp()}
     else if(mOn){const fd=feeds.has(a);motor(j,(fd?ENG:10)*(m.on?1:drive.f),fd?STIFF:40,fd?GEARMAX:1e12);a.body.wakeUp();const b=a.host.part.asm.body;if(!b.isFixed())b.wakeUp()}
+    else if(wp0&&!m&&!seated&&rootOf(a).seat)brake(a,X) // nobody in the seat: the handbrake is on
     else motor(j,0,m?2:wp0?(rootOf(a).wasDriven?4:.4):.15)}
   if(sr&&ground&&!drive.seat.nosteer&&!sr.body.isFixed()&&(drive.s||drive.f)){const lv=sr.body.linvel(),fs=lv.x*f.x+lv.z*f.z,av=sr.body.angvel(),turn=-drive.s*Math.max(-1,Math.min(1,fs/3||0))*1.9;sr.body.setAngvel({x:av.x,y:av.y+(turn-av.y)*Math.min(1,dt*9),z:av.z},true);const sx=-f.z,sz=f.x,sl=lv.x*sx+lv.z*sz,g=Math.min(1,dt*6);sr.body.setLinvel({x:lv.x-sx*sl*g,y:lv.y,z:lv.z-sz*sl*g},true)}
 }
@@ -398,7 +421,7 @@ export const isFree=p=>!!(p.free||!PARTS[p.id].servo&&p.asm.host?.own.free);
 export const steers=p=>!!p.asm.host&&!PARTS[p.id].servo&&swivel(p.asm);
 function letSpin(w,last){const o=ownPart(w,last);if(!o)return false;const[s,g]=o,a=w.asm,W=partPose(w);if(g.includes(a.host.own))a.host.own=s;for(const x of g)if(x.links.delete(s))s.links.delete(x);w.free=true;splitUp(a);hang(w.asm,s,W.p,axisOf(w.id,W.q),null,w);return true}
 export function setFree(p,v){let u=driven(p);if(!u)return;if(PARTS[u.id].servo){u.free=v;u.want=u.at;bump(u.asm);for(const b of tree(rootOf(u.asm)))b.body.wakeUp();return}
-  if(!v&&u.free&&!u.apart&&u.asm.host.own===u&&isW(u.id)){const c=u.asm,s=c.host.part;if(PARTS[s.id].shaft&&s.asm.host&&threaded(wp(s),wp(u))){unhost(c);u.free=false;link(u,s);mergeInto(s.asm,c);u=driven(u)}}
+  if(!v&&u.free&&!u.apart&&u.asm.host.own===u&&isW(u.id)){const c=u.asm,s=c.host.part;if(PARTS[s.id].shaft&&s.asm.host&&threaded(wp(s),wp(u))&&!fastPipe(s,axisOf(u.id,partPose(u).q))){unhost(c);u.free=false;link(u,s);mergeInto(s.asm,c);u=driven(u)}}
   const a=u.asm,o=a.host.own;
   if(!ownPart(u)){u.free=v;if(!v)o.free=false}
   else if(v){if(!o.free)letSpin(u)}
@@ -444,4 +467,4 @@ export const markAll=()=>{for(const a of asms)a.mark()};
 export const drawnPose=p=>({p:p.lp.clone().applyQuaternion(p.asm.group.quaternion).add(p.asm.group.position),q:p.asm.group.quaternion.clone().multiply(p.lq)}); // where it is on screen
 export function syncAll(dt,k){for(const a of asms){a.sync(false,k);const y=a.group.position.y;if(y<-20||y>400){removeAsm(a);continue}for(const p of a.parts)if(p.at!==undefined&&p.mesh.userData.spin){const s=p.mesh.userData,D=PARTS[p.id];if(D.disc.slide){s.spin.position.y=p.at;const c=D.coil;s.coil.scale.y=(c.h+p.at)/c.h}else if(!D.disc.ball)s.spin.rotation.y=p.at}else if(p.mesh.userData.cogs){if(p.taps)p.mesh.userData.cogs.forEach((c,i)=>{const k=ports(p.id)[i];c.rotation.y+=Math.max(-40,Math.min(40,p.spd[i]||0))*dt*(k.d[0]+k.d[2]<0?-1:1)})}else if(p.mesh.userData.spin&&p.run)p.mesh.userData.spin.rotation.y+=dt*32}}
 export function saveBuilds(skip){const out=[];for(const a of asms){if(a.host||skip(a))continue;out.push({v:2,bp:capture(a),p:a.pos.toArray().map(v=>+v.toFixed(3)),q:a.quat.toArray().map(v=>+v.toFixed(4))})}return out}
-export function loadBuilds(l){for(const s of l)try{const a=build(s.bp,new V(...s.p),new Q(...s.q));if(!(s.v>1))modernise(a)}catch(e){console.warn('skipped a saved build',e)}}
+export function loadBuilds(l){for(const s of l)try{const a=build(s.bp,new V(...s.p),new Q(...s.q));if(!(s.v>1))modernise(a);rollers(a)}catch(e){console.warn('skipped a saved build',e)}}

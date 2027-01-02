@@ -1,3 +1,4 @@
+import {makeAdapt} from './adapt.js';
 import './style.css';
 import * as THREE from 'three';
 import {initMaterials,makeSky,uniforms,manager,M} from './gfx.js';
@@ -43,11 +44,9 @@ let tipped=false;function barTip(){if(!tipped&&W>H){tipped=true;U.toast('Bar at 
 // Resizing wipes the canvas, so it only ever happens right before a frame is drawn (see frame()).
 function resize(){dirty=false;renderer.setPixelRatio(dpr);renderer.setSize(W,H,false);cv.style.width=W+'px';cv.style.height=H+'px';document.documentElement.style.setProperty('--cy',H/2+'px');camera.aspect=W/H;camera.fov=W>H?68:80;camera.updateProjectionMatrix();if(composer){composer.setPixelRatio(dpr);composer.setSize(W,H)}}
 // Trade resolution for frame rate, but not if it does not help (Low Power Mode caps the frame rate whatever we draw).
-let fpsT=0,fpsN=0,good=0,trial=null,ceil=9,rest=0;
-function adapt(raw){fpsT+=raw;fpsN++;if(fpsT<1.6)return;const f=fpsN/fpsT;fpsT=fpsN=0;if(!started||Qs.has('fix')||document.hidden)return;if(rest>0){rest--;return}
-  const mx=Math.min(devicePixelRatio||1,QUAL.dpr,ceil),set=v=>{if(Math.abs(v-dpr)>.02){dpr=v;dirty=true}};
-  if(trial){const t=trial;trial=null;if(t.up){if(f<50){ceil=t.from;set(t.from);rest=3;return}}else if(f<t.f*1.08){set(t.from);rest=25;return}}
-  if(f<43&&dpr>.75){good=0;trial={from:dpr,f};set(Math.max(.75,dpr*.82))}else if(f>57&&dpr<mx-.03){if(++good>=4){good=0;trial={from:dpr,f,up:1};set(Math.min(mx,dpr*1.12))}}else good=0}
+const top=()=>Math.min(devicePixelRatio||1,QUAL.dpr),sharp=makeAdapt({get:()=>dpr,set:v=>{dpr=v;dirty=true},max:top,floor:()=>Math.min(top(),Math.max(.75,top()*.7))});
+function adapt(raw){if(!started||Qs.has('fix'))return;if(document.hidden)return sharp.pause();sharp.step(raw)}
+for(const e of['visibilitychange','blur','focus','pageshow','resize'])(e==='visibilitychange'?document:window).addEventListener(e,()=>sharp.pause());
 
 // ---------- input
 const keys={},inp={x:[0,0,0,0,0],mx:0,mz:0,run:false,jump:false,jumpHeld:false},hold={primary:0};let started=false,stick=null,look=null;
