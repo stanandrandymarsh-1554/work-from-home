@@ -91,7 +91,8 @@ const cache=new Map();
 export const keyOf=(id,dim,color)=>id+(dim?':'+dim.map(v=>v.toFixed(2)).join('x'):'')+(color||'');
 function geos(id,dim,color,which='make'){const k=which+keyOf(id,dim,color);let c=cache.get(k);if(!c){const g=new TB(color);(which==='coil'?PARTS[id].coil.make:which.startsWith('cog')?PARTS[id].cogs[which[3]][1]:PARTS[id][which])(g,dim||PARTS[id].dim);c=Object.entries(g.g).map(([m,l])=>[m,mergeGeometries(l)]);cache.set(k,c)}return c}
 export const GHOST=new THREE.MeshStandardMaterial({color:'#6fe07a',emissive:'#2fae45',emissiveIntensity:.55,transparent:true,opacity:.72,roughness:.5});
-export const NOROOM=GHOST.clone();NOROOM.color.set('#ff6a5c');NOROOM.emissive.set('#c2271b');
+export const NOROOM=GHOST.clone();NOROOM.color.set('#ff6a5c');NOROOM.emissive.set('#c2271b');NOROOM.depthTest=false; // seen through whatever it is inside of
+export const MELT=GHOST.clone();MELT.depthTest=false;
 export function partMesh(id,dim,color){
   const g=new THREE.Group(),put=(l,to)=>{for(const[m,geo]of l){const me=new THREE.Mesh(geo,M[m]);me.castShadow=m!=='pane';me.receiveShadow=true;me.userData.m=M[m];to.add(me)}};
   put(geos(id,dim,color),g);if(PARTS[id].spin){const s=new THREE.Group();put(geos(id,dim,color,'spin'),s);g.add(s);g.userData.spin=s}

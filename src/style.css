@@ -28,7 +28,7 @@ button:focus-visible,input:focus-visible{outline:2px solid var(--go);outline-off
 .chip:disabled{opacity:.4;pointer-events:none}
 #adj{--b:62px;--k:50px;right:calc(16px + var(--sr));bottom:calc(16px + var(--sb));display:grid;gap:6px;pointer-events:none;width:calc(var(--b)*6 + 42px)}#adj button{pointer-events:auto;touch-action:none;border-radius:14px;background:var(--bg);font-weight:600;font-size:13px;line-height:1.1;padding:3px;height:var(--k)}#adj button:active{filter:brightness(1.5)}#adj kbd{display:block;font:700 11px system-ui;opacity:.65;margin-top:3px}
 #adj .g{display:grid;grid-template-columns:repeat(3,1fr) 0 repeat(3,1fr);gap:6px}#adj .g button:nth-child(6n+4){grid-column:5}#adj .g .r{background:#24414de6}#adj .f{display:grid;grid-template-columns:1fr 1fr 1fr 1.4fr;gap:6px}#adj .off{visibility:hidden}#adj .f .main{background:var(--go);color:#0d2411;font-size:17px;font-weight:700}#adj .f .main:active{filter:brightness(.9)}
-.adjusting #hint{top:calc(var(--cy,50%) - 96px)}.adjusting #pad,.adjusting #bar,.adjusting #keys{display:none}
+.noroom #adj .f .main{background:#5b2f2c;color:#f3c9c4}.adjusting #hint{top:calc(var(--cy,50%) - 96px)}.adjusting #pad,.adjusting #bar,.adjusting #keys{display:none}
 /* driving */
 .driving #stickhome,.driving #bar,.driving #tools .chip:not(:last-child){display:none}
 #steer,#pedals{display:flex;gap:10px;pointer-events:auto;touch-action:none;bottom:calc(18px + var(--sb))}#steer{left:calc(20px + var(--sl))}#pedals{right:calc(18px + var(--sr));flex-direction:column}
