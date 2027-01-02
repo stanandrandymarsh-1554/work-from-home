@@ -294,7 +294,15 @@ function jammed(a){if(a.body.isFixed())return false;const ra=rootOf(a);return a.
 let sinceJam=0;
 // What sits between a servo and the ground is often tiny next to the machine resting on it, and the solver then lets it twist. These pieces get extra
 // resistance to turning (no extra weight), so the servo really holds them. Wheels that roll are left alone.
-const steady=(a,under=false)=>{const m=a.host?.motor;a.under=under=under||!!m&&!!PARTS[m.id].servo&&!PARTS[m.id].lin;const I=under&&!isW(a.host.own.id)?.5:0;if((a.extra||0)!==I){a.extra=I;a.body.setAdditionalMassProperties(I?1e-4:0,{x:0,y:0,z:0},{x:I,y:I,z:I},{x:0,y:0,z:0,w:1},true)}for(const w of a.wheels)steady(w,under)};
+// The same goes for a small joint that carries something heavy on another joint, like a ball joint on a shock with a trailer behind it: it gets some of that
+// load's inertia, and gravity is turned down to match, so it weighs the same as before.
+const rollsOn=a=>!!a.host&&isW(a.host.own.id),ownMass=a=>{if(a.massRev!==a.rev){a.massRev=a.rev;a.extra='';a.body.setAdditionalMassProperties(0,O0,O0,Q0,true);a.body.recomputeMassPropertiesFromColliders();a.own1=a.body.mass()}return a.own1};
+const O0={x:0,y:0,z:0},Q0={x:0,y:0,z:0,w:1};
+function steady(a,under=false){const m=a.host?.motor;a.under=under=under||!!m&&!!PARTS[m.id].servo&&!PARTS[m.id].lin;const own=ownMass(a);let load=0;
+  for(const w of a.wheels){const k=steady(w,under);if(w.host.motor&&PARTS[w.host.motor.id].disc&&!rollsOn(w))load+=k}
+  const M=load>own*3?load*.35-own*.35:0,I=Math.max(under&&!rollsOn(a)?.5:0,M*.08),key=M.toFixed(1)+'|'+I.toFixed(2);
+  if(a.extra!==key&&(a.extra||M||I)){a.extra=key;a.body.setAdditionalMassProperties(M||(I?1e-4:0),a.body.localCom?.()||O0,{x:I,y:I,z:I},Q0,true);a.body.setGravityScale(own/(own+M),true)}
+  return own+load}
 function settle(){ // after any change: which parts of a machine belong together, and is anything stuck inside something else?
   if(moved.size){const roots=new Set(),S=new Map(),of=p=>{let v=S.get(p);if(!v)S.set(p,v=solids(p));return v};for(const a of moved)if(asms.has(a)){roots.add(rootOf(a))}moved.clear();
     for(const r of roots)if(tree(r).filter(jammed).length)r.jam=simT+.4;
@@ -340,8 +348,14 @@ const GEARMAX=900;
 const servoHinges=p=>{const a=p.asm,l=a.wheels.filter(w=>w.host.motor===p);if(a.host?.motor===p)l.push(a);return l};
 const REACH=[Math.PI/4,Math.PI/2,Math.PI,1e9],RATE=[.7,1.7,4],LREACH=[.15,.3,.45],LRATE=[.1,.3,.8];
 const along1=(c,p)=>{const h=c.host,b=h.part.asm,q=b.quat,d=c.pos.sub(h.lp.clone().applyQuaternion(q).add(b.pos)).dot(h.ax.clone().applyQuaternion(q));return h.ang=h.off+(c===p.asm?-1:1)*d}; // how far a spring or piston is out
+// A ball joint is stiff enough that all that hangs on it settles after a swing or two (but it never pushes a small piece so hard that it kicks). It gives way more easily sideways, so a trailer still follows.
+function rub(c){const a=c.body,h=c.host.part.asm,b=rootOf(h).body,hb=h.body;if(a.isFixed()||a.isSleeping()&&(hb.isFixed()||hb.isSleeping()))return;const v=a.angvel(),u=hb.angvel(),w=T.set(v.x-u.x,v.y-u.y,v.z-u.z);if(w.lengthSq()<1e-6)return;
+  const o=c.pos;let J=0;for(const t of tree(c)){const q=t.body.worldCom(),I=t.body.principalInertia();J+=Math.max(I.x,I.y,I.z)+t.body.mass()*((q.x-o.x)**2+(q.y-o.y)**2+(q.z-o.z)**2)}
+  const I0=a.principalInertia(),q0=a.worldCom(),own=Math.max(I0.x,I0.y,I0.z)+a.mass()*((q0.x-o.x)**2+(q0.y-o.y)**2+(q0.z-o.z)**2),k=-Math.min(J,own*40)*world.timestep;
+  w.set(w.x*k*RUB,w.y*k*RUB*.3,w.z*k*RUB);a.applyTorqueImpulse(w,true);if(!b.isFixed())b.applyTorqueImpulse({x:-w.x,y:-w.y,z:-w.z},true)}
+const RUB=1.6;
 function passive(p){const hs=servoHinges(p),D=PARTS[p.id].disc;if(!hs.length){p.at*=.9;if(Math.abs(p.at)<1e-3)p.at=0;return} // springs, turntables and ball joints move by themselves
-  if(D.ball)return;if(D.slide){p.at=along1(hs[0],p);return}hs.forEach((c,i)=>{const a=hingeAng(c,p);if(!i)p.at=a;motor(c.host.joint,0,.05)})}
+  if(D.ball){for(const c of hs)rub(c);return}if(D.slide){p.at=along1(hs[0],p);return}hs.forEach((c,i)=>{const a=hingeAng(c,p);if(!i)p.at=a;motor(c.host.joint,0,.05)})}
 const hingeAng=(c,p)=>{const h=c.host,r=h.part.asm.quat.invert().multiply(c.quat),n=2*Math.atan2(r.x*h.ax.x+r.y*h.ax.y+r.z*h.ax.z,r.w),d=n-h.rel;h.rel+=Math.atan2(Math.sin(d),Math.cos(d));return h.ang=h.off+(c===p.asm?-1:1)*h.rel};
 // A strong servo can push its arm right into another part of its own machine, and then it is wedged: neither button moves it. So it stops when
 // its arm starts to sink in, goes back to where it was last clear, and if even that is blocked, the two parts let go of each other until they are apart.
